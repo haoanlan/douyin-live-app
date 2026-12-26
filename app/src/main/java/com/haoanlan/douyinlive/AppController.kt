@@ -47,6 +47,9 @@ class AppController(private val app: Application) {
     /** live-info 缓存（按 channelId），只在首屏/手动刷新更新，避免轮询把开播状态和封面冲掉 */
     private var liveCache: Map<String, JSONObject> = emptyMap()
 
+    /** 开播状态防抖：连续若干次明确 false 才把「直播中」降级，避免来回横跳 */
+    private val liveFalseStreak = HashMap<String, Int>()
+
     var server by mutableStateOf(prefs.getString("server", "") ?: "")
         private set
     var passkey by mutableStateOf(prefs.getString("passkey", "") ?: "")
@@ -244,7 +247,7 @@ class AppController(private val app: Application) {
                 }
             }
             // 参考上游：录制中 → 直播中 → 监听中 → 已暂停；同组内保持后端顺序（稳定排序，不抖动）
-            rooms = list.map { r -> applyLive(r) }.sortedBy { it.visualSortRank }
+            rooms = list.map { r -> applyLive(r, updateLiving = fetchLive) }.sortedBy { it.visualSortRank }
             roomsLoaded = true
             // 首页/我的页的实时状态：队列任务数 + 服务器磁盘
             try {
@@ -364,13 +367,30 @@ class AppController(private val app: Application) {
 
     // ---------------- 队列 ----------------
 
-    private fun applyLive(r: com.haoanlan.douyinlive.data.RecorderItem): com.haoanlan.douyinlive.data.RecorderItem {
+    private fun applyLive(
+        r: com.haoanlan.douyinlive.data.RecorderItem,
+        updateLiving: Boolean,
+    ): com.haoanlan.douyinlive.data.RecorderItem {
         val info = liveCache[r.channelId]
         val owner = info?.optString("owner", "")?.trim().orEmpty()
         val title = info?.optString("title", "")?.trim().orEmpty()
         val avatar = info?.optString("avatar", "")?.trim().orEmpty()
         val cover = info?.optString("cover", "")?.trim().orEmpty()
-        val living = info?.optBoolean("living", false) ?: r.living
+        val prevLiving = rooms.firstOrNull { it.channelId == r.channelId }?.living
+        val freshLiving = info?.optBoolean("living", false)
+        val living = when {
+            !updateLiving || freshLiving == null -> prevLiving ?: r.living
+            freshLiving -> {
+                liveFalseStreak[r.channelId] = 0
+                true
+            }
+            else -> {
+                val n = (liveFalseStreak[r.channelId] ?: 0) + 1
+                liveFalseStreak[r.channelId] = n
+                // 之前是直播中，需要连续 2 次明确 false 才降级
+                if ((prevLiving ?: false) && n < 2) true else false
+            }
+        }
         val baseAvatar = if (avatar.startsWith("http")) avatar else r.avatarUrl
         return r.copy(
             ownerName = if (owner.isNotEmpty() && (r.ownerName.startsWith("直播间 ") || r.ownerName.isBlank())) owner else r.ownerName,

@@ -247,6 +247,18 @@ private fun QueueTab(label: String, count: Int, selected: Boolean, onClick: () -
     }
 }
 
+private val TASK_PREFIX = Regex("^[^:：]{1,10}[:：]\\s*")
+
+private fun cleanTaskName(name: String): String = name.replace(TASK_PREFIX, "").trim().ifEmpty { name }
+
+private fun statusTextOf(task: QueueTaskItem): String = when {
+    task.isCompleted && task.startTimeMs != null -> {
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = task.startTimeMs!! + task.durationMs }
+        String.format(java.util.Locale.US, "%02d:%02d 完成", cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE))
+    }
+    else -> task.statusLabel
+}
+
 private fun taskTypeLabel(type: String): String = when {
     type.contains("biliUpload", true) -> "上传"
     type.contains("bili", true) -> "B站"
@@ -279,16 +291,17 @@ private fun TaskCard(task: QueueTaskItem, busy: Boolean, onAction: (String) -> U
                 ) {
                     Text(
                         text = taskTypeLabel(task.type),
-                        fontSize = 10.sp,
+                        fontSize = 9.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = stateColor,
                     )
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = task.name,
-                    style = MiuixTheme.textStyles.title4,
-                    color = colors.onSurface,
+                    text = cleanTaskName(task.name),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (task.isCompleted) colors.onSurfaceVariantSummary else colors.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -297,16 +310,47 @@ private fun TaskCard(task: QueueTaskItem, busy: Boolean, onAction: (String) -> U
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = task.percentLabel,
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = stateColor,
                     )
                 }
+                if (task.isCompleted) {
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0xFF10B981).copy(alpha = 0.16f))
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                    ) {
+                        Text(
+                            text = "已完成",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF10B981),
+                        )
+                    }
+                } else if (task.isError) {
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(colors.error.copy(alpha = 0.16f))
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                    ) {
+                        Text(
+                            text = "失败",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.error,
+                        )
+                    }
+                }
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                text = if (task.isError && !task.error.isNullOrEmpty()) task.error ?: "" else task.statusLabel,
-                fontSize = 12.sp,
+                text = if (task.isError && !task.error.isNullOrEmpty()) task.error ?: "" else statusTextOf(task),
+                fontSize = 11.sp,
                 color = if (task.isError) colors.error else colors.onSurfaceVariantSummary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

@@ -54,11 +54,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import com.haoanlan.douyinlive.AppController
+import com.haoanlan.douyinlive.MainActivity
 import com.haoanlan.douyinlive.data.DanmuMessage
 import com.haoanlan.douyinlive.data.RecordHistoryEntry
 import com.haoanlan.douyinlive.data.RecorderItem
@@ -108,6 +112,8 @@ fun RoomDetailScreen(
     var danmuOverlay by remember { mutableStateOf(true) }
     var fullscreen by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var videoAspect by remember { mutableStateOf(1f) }
+    val inPip = MainActivity.inPip.value
 
     LaunchedEffect(roomId) {
         val current = controller.rooms.firstOrNull { it.id == roomId }
@@ -161,8 +167,8 @@ fun RoomDetailScreen(
         if (url != null) {
             ExoPlayer.Builder(context).build().apply {
                 setMediaItem(MediaItem.fromUri(url))
+                playWhenReady = false
                 prepare()
-                playWhenReady = true
             }
         } else null
     }
@@ -175,11 +181,13 @@ fun RoomDetailScreen(
     LaunchedEffect(audioOnly, exo) {
         exo?.volume = if (audioOnly) 0f else 1f
     }
-    LaunchedEffect(fullscreen) {
+    LaunchedEffect(fullscreen, videoAspect) {
         val act = context as? Activity
         if (act != null) {
             act.requestedOrientation = if (fullscreen) {
-                ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                // 横屏直播（宽>=高）转横屏；竖屏直播保持竖屏
+                if (videoAspect >= 0.95f) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             } else {
                 ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
@@ -282,6 +290,24 @@ fun RoomDetailScreen(
             return@Scaffold
         }
 
+        if (inPip) {
+            Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+                if (exo != null) {
+                    AndroidView(
+                        factory = { ctx ->
+                            PlayerView(ctx).apply {
+                                useController = false
+                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                player = exo
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+            return@Scaffold
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -308,6 +334,7 @@ fun RoomDetailScreen(
                         .aspectRatio(16f / 9f)
                         .clip(RoundedCornerShape(16.dp))
                 },
+                onVideoSize = { w, h -> if (w > 0 && h > 0) videoAspect = w.toFloat() / h.toFloat() },
                 onRetry = { reconnectTick++ },
                 onToggleAudioOnly = { audioOnly = !audioOnly },
                 onToggleDanmu = { danmuOverlay = !danmuOverlay },
@@ -513,6 +540,7 @@ private fun PlayerBox(
     danmus: List<DanmuMessage>,
     fullscreen: Boolean,
     modifier: Modifier = Modifier,
+    onVideoSize: (Int, Int) -> Unit = { _, _ -> },
     onRetry: () -> Unit,
     onToggleAudioOnly: () -> Unit,
     onToggleDanmu: () -> Unit,
@@ -520,6 +548,15 @@ private fun PlayerBox(
     onToggleFullscreen: () -> Unit,
 ) {
     val live = room.living || room.isRecording
+    DisposableEffect(exo) {
+        val listener = object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                onVideoSize(videoSize.width, videoSize.height)
+            }
+        }
+        exo?.addListener(listener)
+        onDispose { exo?.removeListener(listener) }
+    }
     Box(modifier = modifier.background(Color(0xFF16171A))) {
         // 未开播显示封面；开播/播放时用灰黑底
         if (!live) {
@@ -550,10 +587,15 @@ private fun PlayerBox(
                         useController = false
                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                         player = exo
+                    }.also {
+                        // 画面容器就绪后再开播，避免先出声音后出画面
+                        exo.playWhenReady = true
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
             )
+        } else if (exo != null && audioOnly) {
+            LaunchedEffect(exo, audioOnly) { exo.playWhenReady = true }
         }
         if (audioOnly && exo != null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -663,7 +705,8 @@ private fun PlayerBox(
             Spacer(Modifier.width(8.dp))
             Box(
                 modifier = Modifier
-                    .size(34.dp)
+                    .height(30.dp)
+                    .width(38.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color.White.copy(alpha = 0.18f))
                     .clickable(onClick = onToggleFullscreen),
@@ -671,7 +714,7 @@ private fun PlayerBox(
             ) {
                 Text(
                     text = if (fullscreen) "⤢" else "⛶",
-                    fontSize = 15.sp,
+                    fontSize = 14.sp,
                     color = Color.White,
                 )
             }
@@ -737,10 +780,12 @@ private fun OverlayPill(
     val colors = MiuixTheme.colorScheme
     Box(
         modifier = modifier
+            .height(30.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(if (active) colors.primary else Color.White.copy(alpha = 0.18f))
             .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 6.dp),
+            .padding(horizontal = 11.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,

@@ -1,5 +1,11 @@
 package com.haoanlan.douyinlive.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -112,7 +118,7 @@ fun HomeScreen(
     LaunchedEffect(pagerState.currentPage) { onTabSelected(pagerState.currentPage) }
 
     LaunchedEffect(Unit) {
-        controller.refreshRooms(fetchLive = true)
+        if (!controller.roomsLoaded) controller.refreshRooms(fetchLive = true)
         while (true) {
             delay(8000)
             controller.refreshRooms(fetchLive = false, silent = true)
@@ -128,7 +134,11 @@ fun HomeScreen(
 
     val density = LocalDensity.current
     val statusTopDp = with(density) { WindowInsets.statusBars.getTop(density).toDp() }
-    val headerHeight = statusTopDp + if (currentTab == 0 && searching) 142.dp else 68.dp
+    val headerHeight by animateDpAsState(
+        targetValue = statusTopDp + if (currentTab == 0 && searching) 142.dp else 70.dp,
+        animationSpec = androidx.compose.animation.core.tween(220),
+        label = "headerHeight",
+    )
 
     Scaffold(
         containerColor = colors.surface,
@@ -204,7 +214,7 @@ fun HomeScreen(
                         )
                     )
                     .statusBarsPadding()
-                    .padding(start = 20.dp, end = 16.dp, top = 6.dp, bottom = 26.dp),
+                    .padding(start = 20.dp, end = 16.dp, top = 6.dp, bottom = 20.dp),
             ) {
                 Row(
                     modifier = Modifier
@@ -262,17 +272,27 @@ fun HomeScreen(
                         }
                     }
                 }
-                if (currentTab == 0 && searching) {
-                    Spacer(Modifier.height(8.dp))
-                    TextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        singleLine = true,
-                        label = "搜索直播间 / 备注 / 房间号",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp),
-                    )
+                AnimatedVisibility(
+                    visible = currentTab == 0 && searching,
+                    enter = expandVertically(animationSpec = androidx.compose.animation.core.tween(220)) + fadeIn(
+                        animationSpec = androidx.compose.animation.core.tween(180)
+                    ),
+                    exit = shrinkVertically(animationSpec = androidx.compose.animation.core.tween(200)) + fadeOut(
+                        animationSpec = androidx.compose.animation.core.tween(120)
+                    ),
+                ) {
+                    Column {
+                        Spacer(Modifier.height(14.dp))
+                        TextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            singleLine = true,
+                            label = "搜索直播间 / 备注 / 房间号",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp),
+                        )
+                    }
                 }
             }
         }
