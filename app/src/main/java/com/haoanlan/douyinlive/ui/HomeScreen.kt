@@ -9,6 +9,11 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -104,20 +109,25 @@ fun HomeScreen(
 ) {
     val colors = MiuixTheme.colorScheme
     val backdrop = rememberLayerBackdrop()
-    val pagerState = rememberPagerState(initialPage = initialTab, pageCount = { 4 })
+    val pagerState = rememberPagerState(initialPage = initialTab, pageCount = { 5 })
     val roomsState = rememberLazyGridState()
     val listStates = listOf(
+        rememberLazyListState(),
         rememberLazyListState(),
         rememberLazyListState(),
         rememberLazyListState(),
     )
     val scope = rememberCoroutineScope()
     val currentTab = pagerState.currentPage
-    val titles = listOf("录播tools", "队列", "文件", "我的")
+    val titles = listOf("录播tools", "队列", "处理", "文件", "我的")
     var searching by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var pullProgress by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(pagerState.currentPage) { onTabSelected(pagerState.currentPage) }
+
+    // 刷新结束/开始时清掉拖拽进度，避免指示器卡在「松开刷新」
+    LaunchedEffect(controller.refreshing) { if (!controller.refreshing) pullProgress = 0f }
 
     LaunchedEffect(Unit) {
         if (!controller.roomsLoaded) controller.refreshRooms(fetchLive = true)
@@ -130,6 +140,7 @@ fun HomeScreen(
     val navItems = listOf(
         GlassNavigationItem(icon = MiuixIcons.Symbol.Video.toImageVector(), label = "房间"),
         GlassNavigationItem(icon = ImageVector.vectorResource(TablerOutline.drawable.tabler_ic_stack_2_outline), label = "队列"),
+        GlassNavigationItem(icon = ImageVector.vectorResource(TablerOutline.drawable.tabler_ic_tools_outline), label = "处理"),
         GlassNavigationItem(icon = ImageVector.vectorResource(TablerOutline.drawable.tabler_ic_folder_outline), label = "文件"),
         GlassNavigationItem(icon = MiuixIcons.Symbol.Settings.toImageVector(), label = "我的"),
     )
@@ -184,27 +195,33 @@ fun HomeScreen(
                         contentPadding = pagePadding,
                         query = searchQuery,
                         onOpenRoom = onOpenRoom,
+                        onPullProgress = { pullProgress = it },
                     )
                     1 -> QueueContent(
                         controller = controller,
                         listState = listStates[0],
                         contentPadding = pagePadding,
                     )
-                    2 -> FilesContent(
+                    2 -> ProcessContent(
                         controller = controller,
                         listState = listStates[1],
                         contentPadding = pagePadding,
                     )
-                    else -> MineContent(
+                    3 -> FilesContent(
                         controller = controller,
                         listState = listStates[2],
+                        contentPadding = pagePadding,
+                    )
+                    else -> MineContent(
+                        controller = controller,
+                        listState = listStates[3],
                         contentPadding = pagePadding,
                     )
                 }
             }
             }
             // 顶部标题栏：渐变淡出叠在滚动内容之上
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
@@ -218,6 +235,7 @@ fun HomeScreen(
                     .statusBarsPadding()
                     .padding(start = 20.dp, end = 16.dp, top = 6.dp, bottom = 20.dp),
             ) {
+            Column {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -230,14 +248,6 @@ fun HomeScreen(
                         fontWeight = FontWeight.Bold,
                         color = colors.onSurface,
                     )
-                    if (currentTab == 0 && controller.refreshing) {
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "刷新中…",
-                            fontSize = 12.sp,
-                            color = colors.primary,
-                        )
-                    }
                     Spacer(Modifier.weight(1f))
                     if (currentTab == 0) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -294,6 +304,15 @@ fun HomeScreen(
                     }
                 }
             }
+            // 下拉刷新指示器（自己画，避免库自带指示器被拉长/英文）
+            if (currentTab == 0 && (pullProgress > 0.01f || controller.refreshing)) {
+                PullIndicator(
+                    progress = pullProgress,
+                    refreshing = controller.refreshing,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+            }
         }
     }
 }
@@ -305,6 +324,7 @@ private fun RoomsContent(
     contentPadding: PaddingValues,
     query: String,
     onOpenRoom: (String) -> Unit,
+    onPullProgress: (Float) -> Unit,
 ) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -336,6 +356,7 @@ private fun RoomsContent(
         pullToRefreshState = ptrState,
         refreshTexts = listOf("", "", "", ""),
         color = Color.Transparent,
+        onPullProgress = onPullProgress,
         modifier = Modifier.fillMaxSize(),
     ) {
     LazyVerticalGrid(
@@ -747,5 +768,55 @@ private fun RoomCard(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun PullIndicator(progress: Float, refreshing: Boolean, modifier: Modifier = Modifier) {
+    val colors = MiuixTheme.colorScheme
+    val transition = rememberInfiniteTransition(label = "pull")
+    val angle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "angle",
+    )
+    Row(
+        modifier = modifier.height(20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Canvas(modifier = Modifier.size(14.dp)) {
+            val stroke = 1.8.dp.toPx()
+            if (refreshing) {
+                drawArc(
+                    color = colors.primary,
+                    startAngle = angle,
+                    sweepAngle = 280f,
+                    useCenter = false,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                )
+            } else {
+                drawArc(
+                    color = colors.primary,
+                    startAngle = -90f,
+                    sweepAngle = (progress.coerceIn(0f, 1f) * 320f).coerceAtLeast(30f),
+                    useCenter = false,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                )
+            }
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = when {
+                refreshing -> "正在刷新…"
+                progress >= 0.25f -> "松开刷新"
+                else -> "下拉刷新"
+            },
+            fontSize = 11.sp,
+            color = colors.primary,
+        )
     }
 }

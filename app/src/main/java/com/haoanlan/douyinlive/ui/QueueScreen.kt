@@ -45,7 +45,7 @@ import top.yukonga.miuix.kmp.theme.LocalDismissState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 
-private val QUEUE_TABS = listOf("全部", "视频处理", "进行中", "暂停中", "错误")
+private val QUEUE_TABS = listOf("全部", "进行中", "暂停中", "错误")
 
 @Composable
 fun QueueContent(
@@ -68,16 +68,14 @@ fun QueueContent(
     }
 
     val all = controller.tasks
-    val videoList = all.filter { isVideoTask(it.type) }
     val runningList = all.filter { it.isRunning || it.isPending }
     val pausedList = all.filter { it.isPaused }
     val errorList = all.filter { it.isError }
-    val counts = listOf(all.size, videoList.size, runningList.size, pausedList.size, errorList.size)
+    val counts = listOf(all.size, runningList.size, pausedList.size, errorList.size)
     val shown = when (tab) {
-        1 -> videoList
-        2 -> runningList
-        3 -> pausedList
-        4 -> errorList
+        1 -> runningList
+        2 -> pausedList
+        3 -> errorList
         else -> all
     }
 
@@ -99,7 +97,7 @@ fun QueueContent(
                         selected = tab == index,
                         onClick = { tab = index },
                     )
-                    if (index != QUEUE_TABS.lastIndex) Spacer(Modifier.width(12.dp))
+                    if (index != QUEUE_TABS.lastIndex) Spacer(Modifier.width(18.dp))
                 }
                 Spacer(Modifier.weight(1f))
                 if (all.any { it.isCompleted || it.isError }) {
@@ -144,9 +142,8 @@ fun QueueContent(
                         text = when {
                             !controller.tasksLoaded -> "正在加载…"
                             tab == 0 -> "队列是空的"
-                            tab == 1 -> "没有视频处理任务"
-                            tab == 2 -> "没有进行中的任务"
-                            tab == 3 -> "没有暂停中的任务"
+                            tab == 1 -> "没有进行中的任务"
+                            tab == 2 -> "没有暂停中的任务"
                             else -> "没有出错的任务"
                         },
                         fontSize = 14.sp,
@@ -207,6 +204,86 @@ fun QueueContent(
             ) { Text(text = "清空", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
             MiuixButton(
                 onClick = { confirmClear = false; dismiss?.invoke() },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(color = colors.surfaceContainerHigh, contentColor = colors.onSurfaceContainer),
+                insideMargin = PaddingValues(vertical = 12.dp, horizontal = 16.dp),
+            ) { Text(text = "取消", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+        }
+    }
+}
+
+@Composable
+fun ProcessContent(
+    controller: AppController,
+    listState: LazyListState,
+    contentPadding: PaddingValues,
+) {
+    val colors = MiuixTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    var killTarget by remember { mutableStateOf<QueueTaskItem?>(null) }
+
+    LaunchedEffect(Unit) {
+        controller.refreshTasks(silent = false)
+        while (true) {
+            delay(3000)
+            controller.refreshTasks(silent = true)
+        }
+    }
+
+    val shown = controller.tasks.filter { isVideoTask(it.type) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        state = listState,
+        contentPadding = contentPadding,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        items(shown, key = { it.taskId }) { task ->
+            TaskCard(
+                task = task,
+                busy = controller.busyTaskId == task.taskId,
+                onAction = { action ->
+                    if (action == "kill") killTarget = task
+                    else scope.launch { controller.taskAction(task, action) }
+                },
+            )
+        }
+        if (shown.isEmpty()) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(18.dp)) {
+                    Text(
+                        text = if (!controller.tasksLoaded) "正在加载…" else "目前没有视频处理任务\n压制、转码、上传类任务都在这里",
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        color = colors.onSurfaceVariantSummary,
+                    )
+                }
+            }
+        }
+    }
+
+    WindowDialog(
+        show = killTarget != null,
+        title = "终止任务",
+        summary = "确定终止「${killTarget?.name ?: ""}」吗？已生成的文件不会删除。",
+        onDismissRequest = { killTarget = null },
+        onDismissFinished = { killTarget = null },
+    ) {
+        val dismiss = LocalDismissState.current
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            MiuixButton(
+                onClick = {
+                    val target = killTarget
+                    killTarget = null
+                    dismiss?.invoke()
+                    if (target != null) scope.launch { controller.taskAction(target, "kill") }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(color = colors.error, contentColor = colors.onError),
+                insideMargin = PaddingValues(vertical = 12.dp, horizontal = 16.dp),
+            ) { Text(text = "终止", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+            MiuixButton(
+                onClick = { killTarget = null; dismiss?.invoke() },
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(color = colors.surfaceContainerHigh, contentColor = colors.onSurfaceContainer),
                 insideMargin = PaddingValues(vertical = 12.dp, horizontal = 16.dp),
