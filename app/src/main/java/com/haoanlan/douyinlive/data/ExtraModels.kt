@@ -95,6 +95,9 @@ fun groupTasksByPid(raw: List<QueueTaskItem>): List<QueueTaskItem> {
         }
 }
 
+private val VIDEO_EXT = listOf(".mp4", ".flv", ".ts", ".mkv", ".m4v", ".webm", ".m4s")
+private val TEXT_EXT = listOf(".ass", ".xml", ".srt", ".txt", ".json")
+
 data class ServerFile(
     val name: String,
     val path: String,
@@ -105,12 +108,10 @@ data class ServerFile(
     val fileKind: String?,
 ) {
     val isVideo: Boolean
-        get() = !isDirectory && !isText && (name.endsWith(".mp4") || name.endsWith(".flv") ||
-            name.endsWith(".ts") || name.endsWith(".mkv") || name.endsWith(".m4v") ||
-            name.endsWith(".webm") || name.endsWith(".m4s"))
+        get() = !isDirectory && VIDEO_EXT.any { name.endsWith(it, ignoreCase = true) }
 
     val isText: Boolean
-        get() = !isDirectory && (name.endsWith(".ass", ".xml", ".srt", ".txt", ".json"))
+        get() = !isDirectory && TEXT_EXT.any { name.endsWith(it, ignoreCase = true) }
 }
 
 data class ServerFileListing(

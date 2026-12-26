@@ -20,12 +20,13 @@ fun Api.fullUrl(path: String): String {
 
 fun Api.listTasks(): List<QueueTaskItem> {
     val raw = request("GET", "/task")
-    val arr: JSONArray? = when {
-        raw is JSONObject && raw.optJSONArray("list") != null -> raw.optJSONArray("list")
-        unwrap(raw) is JSONObject -> (unwrap(raw) as JSONObject).optJSONArray("list")
+    val arr: JSONArray = when {
+        raw is JSONObject && raw.optJSONArray("list") != null -> raw.optJSONArray("list")!!
+        unwrap(raw) is JSONObject && (unwrap(raw) as JSONObject).optJSONArray("list") != null ->
+            (unwrap(raw) as JSONObject).optJSONArray("list")!!
         unwrap(raw) is JSONArray -> unwrap(raw) as JSONArray
-        else -> null
-    } ?: return emptyList()
+        else -> return emptyList()
+    }
     val out = mutableListOf<QueueTaskItem>()
     for (i in 0 until arr.length()) {
         val o = arr.optJSONObject(i) ?: continue

@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.haoanlan.douyinlive.AppController
-import com.haoanlan.douyinlive.R
+import com.composables.icons.tabler.outline.R as TablerOutline
 import com.haoanlan.douyinlive.data.RecorderItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -103,8 +103,8 @@ fun HomeScreen(
 
     val navItems = listOf(
         GlassNavigationItem(icon = MiuixIcons.Symbol.Video.toImageVector(), label = "房间"),
-        GlassNavigationItem(icon = ImageVector.vectorResource(R.drawable.tabler_ic_stack_2_outline), label = "队列"),
-        GlassNavigationItem(icon = ImageVector.vectorResource(R.drawable.tabler_ic_folder_outline), label = "文件"),
+        GlassNavigationItem(icon = ImageVector.vectorResource(TablerOutline.drawable.tabler_ic_stack_2_outline), label = "队列"),
+        GlassNavigationItem(icon = ImageVector.vectorResource(TablerOutline.drawable.tabler_ic_folder_outline), label = "文件"),
         GlassNavigationItem(icon = MiuixIcons.Symbol.Settings.toImageVector(), label = "我的"),
     )
 
