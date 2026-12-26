@@ -124,13 +124,26 @@ fun HomeScreen(
                 scrollBehavior = scrollBehaviors[currentTab],
                 actions = {
                     if (currentTab == 0) {
-                        MiuixButton(
-                            onClick = { onAdd() },
-                            colors = ButtonDefaults.buttonColorsPrimary(),
-                            minHeight = 36.dp,
-                            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        ) {
-                            Text(text = "添加", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            MiuixButton(
+                                onClick = { scope.launch { controller.refreshRooms(true) } },
+                                colors = ButtonDefaults.buttonColors(
+                                    color = MiuixTheme.colorScheme.tertiaryContainer,
+                                    contentColor = MiuixTheme.colorScheme.onTertiaryContainer,
+                                ),
+                                minHeight = 36.dp,
+                                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            ) {
+                                Text(text = "刷新", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            MiuixButton(
+                                onClick = { onAdd() },
+                                colors = ButtonDefaults.buttonColorsPrimary(),
+                                minHeight = 36.dp,
+                                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            ) {
+                                Text(text = "添加", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 },
