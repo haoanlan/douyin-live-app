@@ -123,10 +123,9 @@ fun HomeScreen(
         topBar = {
             GlassTopAppBar(
                 title = titles[currentTab],
-                largeTitle = titles[currentTab],
+                expandable = false,
                 backdrop = backdrop,
                 isContentScrolled = if (currentTab == 0) roomsState.canScrollBackward else listStates[currentTab - 1].canScrollBackward,
-                scrollBehavior = scrollBehaviors[currentTab],
                 actions = {
                     if (currentTab == 0) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -252,119 +251,49 @@ private fun RoomsContent(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                            .padding(horizontal = 16.dp, vertical = 13.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // 录制中
-                        Column(modifier = Modifier.weight(1.15f)) {
-                            Text(
-                                text = "正在录制",
-                                fontSize = 11.sp,
-                                color = colors.onSurfaceVariantSummary,
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Row(verticalAlignment = Alignment.Bottom) {
-                                Text(
-                                    text = "$recording",
-                                    fontSize = 32.sp,
-                                    lineHeight = 34.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (recording > 0) colors.primary else colors.onSurface,
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    text = "/ ${controller.rooms.size} 路",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = colors.onSurfaceVariantSummary,
-                                    modifier = Modifier.padding(bottom = 5.dp),
-                                )
-                            }
-                        }
+                        StatusBlock(
+                            label = "录制中",
+                            value = "$recording / ${controller.rooms.size} 路",
+                            sub = if (recording > 0) "直播流录制中" else "当前空闲",
+                            valueColor = if (recording > 0) colors.primary else colors.onSurface,
+                            modifier = Modifier.weight(1.15f),
+                        )
                         Box(
                             modifier = Modifier
                                 .width(1.dp)
-                                .height(46.dp)
+                                .height(38.dp)
                                 .background(colors.surfaceContainerHigh),
                         )
-                        // 队列
-                        Column(
+                        StatusBlock(
+                            label = "队列",
+                            value = "${activeTasks.size} 个任务",
+                            sub = when {
+                                activeTasks.isEmpty() -> "空闲"
+                                else -> "运行 $runningTasks · 排队 $pendingTasks"
+                            },
+                            valueColor = if (activeTasks.isNotEmpty()) colors.primary else colors.onSurface,
                             modifier = Modifier
                                 .weight(1f)
                                 .padding(horizontal = 14.dp),
-                        ) {
-                            Text(
-                                text = "队列",
-                                fontSize = 11.sp,
-                                color = colors.onSurfaceVariantSummary,
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = "${activeTasks.size}",
-                                fontSize = 22.sp,
-                                lineHeight = 26.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (activeTasks.isNotEmpty()) colors.primary else colors.onSurface,
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = when {
-                                    activeTasks.isEmpty() -> "空闲"
-                                    else -> "运行 $runningTasks · 排队 $pendingTasks"
-                                },
-                                fontSize = 10.sp,
-                                color = colors.onSurfaceVariantSummary,
-                                maxLines = 1,
-                            )
-                        }
+                        )
                         Box(
                             modifier = Modifier
                                 .width(1.dp)
-                                .height(46.dp)
+                                .height(38.dp)
                                 .background(colors.surfaceContainerHigh),
                         )
-                        // 可用空间
-                        Column(
+                        StatusBlock(
+                            label = "可用空间",
+                            value = disk?.let { String.format(Locale.US, "%.1f GB", it.freeGb) } ?: "—",
+                            sub = disk?.let { String.format(Locale.US, "共 %.0f GB · 已用 %.0f%%", it.totalGb, it.usedPercentage) } ?: "读取中…",
+                            valueColor = if (diskLow) colors.error else colors.onSurface,
                             modifier = Modifier
-                                .weight(1.25f)
+                                .weight(1.35f)
                                 .padding(start = 14.dp),
-                        ) {
-                            Text(
-                                text = "可用空间",
-                                fontSize = 11.sp,
-                                color = colors.onSurfaceVariantSummary,
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = disk?.let { String.format(Locale.US, "%.1fG", it.freeGb) } ?: "--",
-                                fontSize = 22.sp,
-                                lineHeight = 26.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (diskLow) colors.error else colors.onSurface,
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(4.dp)
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(colors.surfaceContainerHigh),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth((disk?.usedFraction ?: 0.0).toFloat().coerceIn(0f, 1f))
-                                        .height(4.dp)
-                                        .background(if (diskLow) colors.error else colors.primary.copy(alpha = 0.7f)),
-                                )
-                            }
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                text = disk?.let { String.format(Locale.US, "共 %.0fG · 已用 %.0f%%", it.totalGb, it.usedPercentage) } ?: "读取中…",
-                                fontSize = 10.sp,
-                                color = colors.onSurfaceVariantSummary,
-                                maxLines = 1,
-                            )
-                        }
+                        )
                     }
                     if (diskLow) {
                         Text(
@@ -416,6 +345,41 @@ private fun RoomsContent(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun StatusBlock(
+    label: String,
+    value: String,
+    sub: String,
+    valueColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    Column(modifier = modifier) {
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            color = colors.onSurfaceVariantSummary,
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = value,
+            fontSize = 18.sp,
+            lineHeight = 22.sp,
+            fontWeight = FontWeight.Bold,
+            color = valueColor,
+            maxLines = 1,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = sub,
+            fontSize = 10.sp,
+            color = colors.onSurfaceVariantSummary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
