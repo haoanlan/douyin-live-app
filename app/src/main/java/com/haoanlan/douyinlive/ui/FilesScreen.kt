@@ -1,0 +1,367 @@
+package com.haoanlan.douyinlive.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.haoanlan.douyinlive.AppController
+import com.haoanlan.douyinlive.data.ServerFile
+import com.haoanlan.douyinlive.data.formatBytes
+import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Button as MiuixButton
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.ScrollBehavior
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.theme.LocalDismissState
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
+import top.yukonga.miuix.kmp.window.WindowDialog
+import java.util.Locale
+
+@Composable
+fun FilesContent(
+    controller: AppController,
+    listState: LazyListState,
+    scrollBehavior: ScrollBehavior,
+    contentPadding: PaddingValues,
+) {
+    val colors = MiuixTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    var pendingDelete by remember { mutableStateOf<List<ServerFile>?>(null) }
+    var downloadingPath by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        if (controller.fileListing == null) controller.loadFiles(null)
+    }
+
+    val listing = controller.fileListing
+    val query = controller.filesQuery.trim()
+    val files = (listing?.files ?: emptyList()).filter { f ->
+        query.isEmpty() || f.name.contains(query, ignoreCase = true)
+    }.sortedWith(compareBy<ServerFile> { !it.isDirectory }.thenByDescending { it.mtimeMs })
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        state = listState,
+        contentPadding = contentPadding,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            Text(
+                text = listing?.displayPath ?: "录制目录",
+                fontSize = 12.sp,
+                color = colors.onSurfaceVariantSummary,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (listing?.parentPath != null) {
+                    MiuixButton(
+                        onClick = { scope.launch { controller.loadFiles(listing.parentPath) } },
+                        colors = ButtonDefaults.buttonColors(color = colors.tertiaryContainer, contentColor = colors.onTertiaryContainer),
+                        minHeight = 34.dp,
+                        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) { Text(text = "上一级", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                }
+                MiuixButton(
+                    onClick = {
+                        controller.filesSelectMode = !controller.filesSelectMode
+                        if (!controller.filesSelectMode) controller.selectedPaths = emptySet()
+                    },
+                    colors = if (controller.filesSelectMode) {
+                        ButtonDefaults.buttonColorsPrimary()
+                    } else {
+                        ButtonDefaults.buttonColors(color = colors.surfaceContainerHigh, contentColor = colors.onSurfaceContainer)
+                    },
+                    minHeight = 34.dp,
+                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                ) { Text(text = if (controller.filesSelectMode) "完成" else "多选", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                MiuixButton(
+                    onClick = { scope.launch { controller.refreshFiles() } },
+                    colors = ButtonDefaults.buttonColors(color = colors.surfaceContainerHigh, contentColor = colors.onSurfaceContainer),
+                    minHeight = 34.dp,
+                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                ) { Text(text = "刷新", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+            }
+        }
+        item {
+            TextField(
+                value = controller.filesQuery,
+                onValueChange = { controller.filesQuery = it },
+                label = "搜索当前目录",
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (controller.filesSelectMode && files.isNotEmpty()) {
+            item {
+                val selectable = files.filter { !it.isDirectory }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MiuixButton(
+                        onClick = { controller.selectedPaths = selectable.map { it.path }.toSet() },
+                        colors = ButtonDefaults.buttonColors(color = colors.surfaceContainerHigh, contentColor = colors.onSurfaceContainer),
+                        minHeight = 32.dp,
+                        insideMargin = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                    ) { Text(text = "全选", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                    if (controller.selectedPaths.isNotEmpty()) {
+                        MiuixButton(
+                            onClick = {
+                                val sel = selectable.filter { it.path in controller.selectedPaths }
+                                scope.launch {
+                                    var firstErr: String? = null
+                                    for (f in sel) {
+                                        val err = controller.downloadFile(f)
+                                        if (err != null) { firstErr = err; break }
+                                    }
+                                    message = firstErr ?: "已加入下载"
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColorsPrimary(),
+                            minHeight = 32.dp,
+                            insideMargin = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                        ) { Text(text = "下载所选 (${controller.selectedPaths.size})", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                        MiuixButton(
+                            onClick = {
+                                pendingDelete = selectable.filter { it.path in controller.selectedPaths && it.canDelete }
+                                    .ifEmpty { emptyList() }
+                            },
+                            colors = ButtonDefaults.buttonColors(color = colors.errorContainer, contentColor = colors.onErrorContainer),
+                            minHeight = 32.dp,
+                            insideMargin = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                        ) { Text(text = "删除所选", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                    }
+                }
+            }
+        }
+        if (controller.filesError != null) {
+            item {
+                Text(
+                    text = controller.filesError ?: "",
+                    fontSize = 12.sp,
+                    color = colors.error,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
+        }
+        if (message != null) {
+            item {
+                Text(
+                    text = message ?: "",
+                    fontSize = 12.sp,
+                    color = colors.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
+        }
+        items(files, key = { it.path }) { file ->
+            val selected = file.path in controller.selectedPaths
+            FileRow(
+                file = file,
+                selecting = controller.filesSelectMode,
+                selected = selected,
+                downloading = downloadingPath == file.path,
+                onClick = {
+                    if (controller.filesSelectMode) {
+                        if (!file.isDirectory) {
+                            controller.selectedPaths = if (selected) controller.selectedPaths - file.path else controller.selectedPaths + file.path
+                        }
+                    } else if (file.isDirectory) {
+                        scope.launch { controller.loadFiles(file.path) }
+                    } else {
+                        scope.launch { controller.openFile(file) }
+                    }
+                },
+                onDownload = {
+                    if (downloadingPath == null) {
+                        downloadingPath = file.path
+                        message = null
+                        scope.launch {
+                            val err = controller.downloadFile(file)
+                            downloadingPath = null
+                            message = err ?: "已加入下载"
+                        }
+                    }
+                },
+                onDelete = {
+                    if (file.canDelete) pendingDelete = listOf(file)
+                    else message = "此文件不允许删除"
+                },
+            )
+        }
+        if (files.isEmpty() && listing != null) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(18.dp)) {
+                    Text(
+                        text = if (query.isNotEmpty()) "没有匹配的文件" else if (controller.filesLoading) "正在加载…" else "这个目录是空的",
+                        fontSize = 14.sp,
+                        color = colors.onSurfaceVariantSummary,
+                    )
+                }
+            }
+        }
+    }
+
+    val toDelete = pendingDelete
+    WindowDialog(
+        show = toDelete != null,
+        title = "删除文件",
+        summary = if ((toDelete?.size ?: 0) > 1) "确定删除选中的 ${toDelete?.size ?: 0} 个文件吗？删除后不可恢复。"
+        else "确定删除「${toDelete?.firstOrNull()?.name ?: ""}」吗？删除后不可恢复。",
+        onDismissRequest = { pendingDelete = null },
+        onDismissFinished = { pendingDelete = null },
+    ) {
+        val dismiss = LocalDismissState.current
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            MiuixButton(
+                onClick = {
+                    val filesToDelete = pendingDelete
+                    pendingDelete = null
+                    dismiss?.invoke()
+                    if (filesToDelete != null) {
+                        scope.launch {
+                            val err = controller.deleteFiles(filesToDelete)
+                            message = err ?: "已删除"
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(color = colors.error, contentColor = colors.onError),
+                insideMargin = PaddingValues(vertical = 12.dp, horizontal = 16.dp),
+            ) { Text(text = "删除", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+            MiuixButton(
+                onClick = { pendingDelete = null; dismiss?.invoke() },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(color = colors.surfaceContainerHigh, contentColor = colors.onSurfaceContainer),
+                insideMargin = PaddingValues(vertical = 12.dp, horizontal = 16.dp),
+            ) { Text(text = "取消", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+        }
+    }
+}
+
+@Composable
+private fun FileRow(
+    file: ServerFile,
+    selecting: Boolean,
+    selected: Boolean,
+    downloading: Boolean,
+    onClick: () -> Unit,
+    onDownload: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        pressFeedbackType = PressFeedbackType.Sink,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (selecting) {
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) colors.primary else colors.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (selected) {
+                        Text(text = "✓", fontSize = 12.sp, color = colors.onPrimary, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Spacer(Modifier.size(10.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = file.name,
+                    style = MiuixTheme.textStyles.title4,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = fileMeta(file),
+                    fontSize = 11.sp,
+                    color = colors.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (!selecting && !file.isDirectory) {
+                Spacer(Modifier.size(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MiuixButton(
+                        onClick = onDownload,
+                        enabled = !downloading,
+                        colors = ButtonDefaults.buttonColors(color = colors.tertiaryContainer, contentColor = colors.onTertiaryContainer),
+                        minHeight = 30.dp,
+                        insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    ) { Text(text = if (downloading) "…" else "下载", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                    if (file.canDelete) {
+                        MiuixButton(
+                            onClick = onDelete,
+                            colors = ButtonDefaults.buttonColors(color = colors.errorContainer, contentColor = colors.onErrorContainer),
+                            minHeight = 30.dp,
+                            insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) { Text(text = "删除", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun fileMeta(file: ServerFile): String {
+    val parts = mutableListOf<String>()
+    if (file.isDirectory) {
+        parts.add("文件夹")
+    } else {
+        file.size?.let { parts.add(formatBytes(it)) }
+        val kind = file.fileKind?.takeIf { it.isNotBlank() }
+        if (kind != null) parts.add(kind)
+    }
+    if (file.mtimeMs > 0) {
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = file.mtimeMs }
+        parts.add(
+            String.format(
+                Locale.US, "%02d-%02d %02d:%02d",
+                cal.get(java.util.Calendar.MONTH) + 1, cal.get(java.util.Calendar.DAY_OF_MONTH),
+                cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE),
+            )
+        )
+    }
+    return parts.joinToString(" · ")
+}

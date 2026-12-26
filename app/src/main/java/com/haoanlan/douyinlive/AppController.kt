@@ -1,19 +1,42 @@
 package com.haoanlan.douyinlive
 
 import android.app.Application
+import android.app.DownloadManager
 import android.content.Context
+import android.net.Uri
+import android.os.Environment
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.haoanlan.douyinlive.data.QueueTaskItem
+import com.haoanlan.douyinlive.data.DanmuMessage
 import com.haoanlan.douyinlive.data.RecordHistoryEntry
 import com.haoanlan.douyinlive.data.RecorderItem
 import com.haoanlan.douyinlive.data.ResolvedChannel
+import com.haoanlan.douyinlive.data.ServerFile
+import com.haoanlan.douyinlive.data.ServerFileListing
 import com.haoanlan.douyinlive.net.Api
 import com.haoanlan.douyinlive.net.ApiException
+import com.haoanlan.douyinlive.net.assetsDownloadUrl
+import com.haoanlan.douyinlive.net.applyVideoId
+import com.haoanlan.douyinlive.net.cancelTask
+import com.haoanlan.douyinlive.net.createFileDownload
+import com.haoanlan.douyinlive.net.deleteFile
+import com.haoanlan.douyinlive.net.liveStreamUrl
+import com.haoanlan.douyinlive.net.fullUrl
+import com.haoanlan.douyinlive.net.listFiles
+import com.haoanlan.douyinlive.net.listTasks
+import com.haoanlan.douyinlive.net.pauseTask
+import com.haoanlan.douyinlive.net.previewFileText
+import com.haoanlan.douyinlive.net.recordHistoryFileUrl
+import com.haoanlan.douyinlive.net.removeTasks
+import com.haoanlan.douyinlive.net.resumeTask
+import com.haoanlan.douyinlive.net.restartTask
+import com.haoanlan.douyinlive.net.startTask
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-class AppController(app: Application) {
+class AppController(private val app: Application) {
     private val prefs = app.getSharedPreferences("douyinlive", Context.MODE_PRIVATE)
 
     var server by mutableStateOf(prefs.getString("server", "") ?: "")
@@ -47,6 +70,49 @@ class AppController(app: Application) {
         private set
     var detailBusy by mutableStateOf(false)
         private set
+
+    // ---- 队列 ----
+    var tasks by mutableStateOf<List<QueueTaskItem>>(emptyList())
+        private set
+    var tasksLoaded by mutableStateOf(false)
+        private set
+    var tasksError by mutableStateOf<String?>(null)
+    var busyTaskId by mutableStateOf<String?>(null)
+        private set
+
+    // ---- 文件 ----
+    var fileListing by mutableStateOf<ServerFileListing?>(null)
+        private set
+    var filesLoading by mutableStateOf(false)
+        private set
+    var filesError by mutableStateOf<String?>(null)
+    var filesSelectMode by mutableStateOf(false)
+    var selectedPaths by mutableStateOf<Set<String>>(emptySet())
+    var filesQuery by mutableStateOf("")
+
+    // ---- 播放 ----
+    var playerUrl by mutableStateOf<String?>(null)
+    var playerTitle by mutableStateOf("")
+
+    // ---- 文本预览 ----
+    var textPreviewTitle by mutableStateOf<String?>(null)
+    var textPreviewBody by mutableStateOf("")
+
+    // ---- 实时弹幕 ----
+    var danmus by mutableStateOf<List<DanmuMessage>>(emptyList())
+        private set
+    var danmuConnected by mutableStateOf(false)
+
+    fun pushDanmu(msg: DanmuMessage) {
+        val next = ArrayList<DanmuMessage>(danmus.size + 1)
+        next.add(msg)
+        next.addAll(danmus.take(149))
+        danmus = next
+    }
+
+    fun clearDanmus() {
+        danmus = emptyList()
+    }
 
     init {
         Api.baseUrl = server
@@ -206,4 +272,205 @@ class AppController(app: Application) {
             false
         }
     }
+
+    // ---------------- 队列 ----------------
+
+    suspend fun refreshTasks(silent: Boolean = true) {
+        if (!silent) tasksError = null
+        try {
+            val list = withContext(Dispatchers.IO) { Api.listTasks() }
+            tasks = list.sortedBy {
+                when {
+                    it.isRunning -> 0
+                    it.isPaused -> 1
+                    it.isPending -> 2
+                    it.isError -> 3
+                    else -> 4
+                }
+            }
+            tasksLoaded = true
+            tasksError = null
+        } catch (e: Exception) {
+            if (isAuthError(e)) logout() else if (!silent) tasksError = e.message ?: "加载队列失败"
+        }
+    }
+
+    suspend fun taskAction(item: QueueTaskItem, action: String) {
+        busyTaskId = item.taskId
+        tasksError = null
+        try {
+            withContext(Dispatchers.IO) {
+                when (action) {
+                    "pause" -> Api.pauseTask(item.taskId)
+                    "resume" -> if (item.isPending) Api.startTask(item.taskId) else Api.resumeTask(item.taskId)
+                    "kill" -> Api.cancelTask(item)
+                    "restart" -> Api.restartTask(item.taskId)
+                }
+            }
+        } catch (e: Exception) {
+            if (isAuthError(e)) logout() else tasksError = e.message ?: "操作失败"
+        } finally {
+            busyTaskId = null
+        }
+        refreshTasks(silent = true)
+    }
+
+    suspend fun clearFinishedTasks() {
+        val ids = tasks.filter { it.isCompleted || it.isError }.map { it.taskId }
+        if (ids.isEmpty()) return
+        try {
+            withContext(Dispatchers.IO) { Api.removeTasks(ids) }
+        } catch (e: Exception) {
+            if (isAuthError(e)) logout() else tasksError = e.message ?: "清理失败"
+        }
+        refreshTasks(silent = true)
+    }
+
+    // ---------------- 文件 ----------------
+
+    suspend fun loadFiles(path: String?) {
+        filesLoading = true
+        filesError = null
+        filesQuery = ""
+        selectedPaths = emptySet()
+        try {
+            val listing = withContext(Dispatchers.IO) { Api.listFiles(path) }
+            fileListing = listing
+        } catch (e: Exception) {
+            if (isAuthError(e)) logout() else filesError = e.message ?: "加载文件失败"
+        } finally {
+            filesLoading = false
+        }
+    }
+
+    suspend fun refreshFiles() {
+        val path = fileListing?.currentPath
+        val keepSelect = filesSelectMode
+        try {
+            val listing = withContext(Dispatchers.IO) { Api.listFiles(path) }
+            fileListing = listing
+            filesError = null
+            if (!keepSelect) selectedPaths = emptySet()
+        } catch (e: Exception) {
+            if (isAuthError(e)) logout() else filesError = e.message ?: "加载文件失败"
+        }
+    }
+
+    suspend fun deleteFiles(files: List<ServerFile>): String? {
+        var failed: String? = null
+        withContext(Dispatchers.IO) {
+            for (f in files) {
+                try {
+                    Api.deleteFile(f.path)
+                } catch (e: Exception) {
+                    if (isAuthError(e)) { logout(); return@withContext }
+                    failed = e.message ?: "删除失败"
+                    break
+                }
+            }
+        }
+        selectedPaths = emptySet()
+        refreshFiles()
+        return failed
+    }
+
+    suspend fun downloadFile(file: ServerFile): String? = withContext(Dispatchers.IO) {
+        try {
+            val fileId = Api.createFileDownload(file.path)
+            val url = Api.assetsDownloadUrl(fileId)
+            val dm = app.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            val name = file.name.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+            val req = DownloadManager.Request(Uri.parse(url))
+                .setTitle(name)
+                .setDescription("抖音录播")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "抖音录播/$name")
+            if (passkey.isNotEmpty()) req.addRequestHeader("Authorization", passkey)
+            dm.enqueue(req)
+            null
+        } catch (e: Exception) {
+            if (isAuthError(e)) { logout(); null } else e.message ?: "下载失败"
+        }
+    }
+
+    // ---------------- 播放 ----------------
+
+    suspend fun prepareVod(entry: RecordHistoryEntry): Boolean = withContext(Dispatchers.IO) {
+        try {
+            var url: String? = null
+            val path = entry.videoFilePath
+            if (!path.isNullOrEmpty()) url = Api.applyVideoId(path)
+            if (url == null && entry.id > 0) url = Api.recordHistoryFileUrl(entry.id)
+            if (url == null) {
+                actionError = "找不到录像文件"
+                return@withContext false
+            }
+            playerTitle = entry.dateTitle
+            playerUrl = url
+            true
+        } catch (e: Exception) {
+            actionError = e.message ?: "无法播放"
+            false
+        }
+    }
+
+    suspend fun prepareLive(room: RecorderItem): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val url = Api.liveStreamUrl(room.id)
+            if (url == null) {
+                actionError = "当前暂无可用直播流"
+                return@withContext false
+            }
+            playerTitle = room.ownerName
+            playerUrl = url
+            true
+        } catch (e: Exception) {
+            actionError = e.message ?: "无法播放"
+            false
+        }
+    }
+
+    fun closePlayer() {
+        playerUrl = null
+    }
+
+
+    suspend fun openTextPreview(file: ServerFile) {
+        textPreviewTitle = file.name
+        textPreviewBody = "读取中…"
+        try {
+            val text = withContext(Dispatchers.IO) { Api.previewFileText(file.path) }
+            textPreviewBody = text
+        } catch (e: Exception) {
+            if (isAuthError(e)) logout() else textPreviewBody = e.message ?: "读取失败"
+        }
+    }
+
+    fun closeTextPreview() {
+        textPreviewTitle = null
+        textPreviewBody = ""
+    }
+
+
+    suspend fun openFile(file: ServerFile) {
+        if (file.isText) {
+            openTextPreview(file)
+            return
+        }
+        actionError = null
+        try {
+            withContext(Dispatchers.IO) {
+                val url = Api.applyVideoId(file.path)
+                if (url == null) {
+                    actionError = "无法打开视频"
+                } else {
+                    playerTitle = file.name
+                    playerUrl = url
+                }
+            }
+        } catch (e: Exception) {
+            if (isAuthError(e)) logout() else actionError = e.message ?: "无法打开视频"
+        }
+    }
+
 }

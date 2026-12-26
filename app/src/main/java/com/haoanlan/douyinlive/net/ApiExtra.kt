@@ -1,0 +1,142 @@
+package com.haoanlan.douyinlive.net
+
+import com.haoanlan.douyinlive.data.QueueTaskItem
+import com.haoanlan.douyinlive.data.ServerFileListing
+import com.haoanlan.douyinlive.data.groupTasksByPid
+import com.haoanlan.douyinlive.data.parseFileListing
+import com.haoanlan.douyinlive.data.parseTask
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URLEncoder
+
+private fun Api.base(): String = baseUrl.trim().trimEnd('/')
+
+fun Api.fullUrl(path: String): String {
+    if (path.startsWith("http://") || path.startsWith("https://")) return path
+    return base() + (if (path.startsWith("/")) path else "/$path")
+}
+
+// ---------------- Task queue ----------------
+
+fun Api.listTasks(): List<QueueTaskItem> {
+    val raw = request("GET", "/task")
+    val arr: JSONArray? = when {
+        raw is JSONObject && raw.optJSONArray("list") != null -> raw.optJSONArray("list")
+        unwrap(raw) is JSONObject -> (unwrap(raw) as JSONObject).optJSONArray("list")
+        unwrap(raw) is JSONArray -> unwrap(raw) as JSONArray
+        else -> null
+    } ?: return emptyList()
+    val out = mutableListOf<QueueTaskItem>()
+    for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        out.add(parseTask(o))
+    }
+    return groupTasksByPid(out)
+}
+
+fun Api.pauseTask(taskId: String) { request("POST", "/task/$taskId/pause") }
+fun Api.resumeTask(taskId: String) { request("POST", "/task/$taskId/resume") }
+fun Api.startTask(taskId: String) { request("POST", "/task/$taskId/start") }
+fun Api.restartTask(taskId: String) { request("POST", "/task/$taskId/restart") }
+
+fun Api.cancelTask(item: QueueTaskItem) {
+    if (item.type == "ffmpeg") request("POST", "/task/${item.taskId}/interrupt")
+    else request("POST", "/task/${item.taskId}/kill")
+}
+
+fun Api.removeTasks(ids: List<String>) {
+    if (ids.isEmpty()) return
+    request("POST", "/task/removeBatch", body = JSONObject().put("ids", JSONArray(ids)))
+}
+
+fun Api.removeTaskFile(taskId: String) { request("POST", "/task/$taskId/removeFile") }
+
+// ---------------- Files ----------------
+
+fun Api.listFiles(path: String?): ServerFileListing {
+    val raw = if (path.isNullOrEmpty()) request("GET", "/files/list")
+    else request("GET", "/files/list", mapOf("path" to path))
+    val o = when {
+        raw is JSONObject -> raw
+        unwrap(raw) is JSONObject -> unwrap(raw) as JSONObject
+        else -> throw ApiException("文件列表格式异常")
+    }
+    return parseFileListing(o)
+}
+
+fun Api.createFileDownload(path: String): String {
+    val raw = request("POST", "/files/download", body = JSONObject().put("path", path))
+    val id = (raw as? JSONObject)?.optString("fileId", "").orEmpty()
+    if (id.isEmpty()) throw ApiException("无法创建下载")
+    return id
+}
+
+fun Api.deleteFile(path: String) {
+    val raw = request("POST", "/files/delete", body = JSONObject().put("path", path))
+    val o = raw as? JSONObject
+    if (o == null || o.optString("path") != path || o.optString("message") != "删除成功") {
+        throw ApiException("服务器未确认删除成功")
+    }
+}
+
+fun Api.assetsDownloadUrl(fileId: String): String = base() + "/assets/download/" + URLEncoder.encode(fileId, "UTF-8")
+
+fun Api.previewFileText(path: String): String {
+    val id = createFileDownload(path)
+    val url = base() + "/assets/download/" + URLEncoder.encode(id, "UTF-8")
+    val client = okhttp3.OkHttpClient.Builder().readTimeout(20, java.util.concurrent.TimeUnit.SECONDS).build()
+    val req = okhttp3.Request.Builder().url(url).apply {
+        if (passkey.isNotEmpty()) header("Authorization", passkey)
+    }.build()
+    client.newCall(req).execute().use { res ->
+        if (!res.isSuccessful) throw ApiException("无法读取文件")
+        val bytes = ByteArray(512 * 1024)
+        var read = 0
+        res.body?.byteStream()?.use { input ->
+            while (read < bytes.size) {
+                val n = input.read(bytes, read, bytes.size - read)
+                if (n <= 0) break
+                read += n
+            }
+        }
+        val text = String(bytes, 0, read, Charsets.UTF_8)
+        return if (read >= bytes.size) "$text\n\n…仅预览前 512 KB，完整内容请下载" else text
+    }
+}
+
+// ---------------- Playback ----------------
+
+fun Api.applyVideoId(videoPath: String): String? {
+    val raw = request("POST", "/common/applyVideoId", body = JSONObject().put("videoPath", videoPath))
+    val id = (raw as? JSONObject)?.optString("videoId", "").orEmpty()
+    if (id.isEmpty()) return null
+    return base() + "/common/video/" + URLEncoder.encode(id, "UTF-8")
+}
+
+fun Api.recordHistoryFileUrl(id: Long): String? {
+    val info = request("GET", "/record-history/file/$id") as? JSONObject ?: return null
+    val fid = info.optString("videoFileId", "")
+    if (fid.isEmpty()) return null
+    return base() + "/assets/download/" + URLEncoder.encode(fid, "UTF-8")
+}
+
+fun Api.liveStreamUrl(recorderId: String): String? {
+    val payload = unwrap(request("POST", "/recorder/$recorderId/stream"))
+    val u = (payload as? JSONObject)?.optString("url", "").orEmpty()
+    if (u.isEmpty()) return null
+    return fullUrl(u)
+}
+
+fun Api.whyUploadFailed(channelId: String): String? {
+    val raw = request("GET", "/common/whyUploadFailed", mapOf("roomId" to channelId))
+    val o = raw as? JSONObject ?: return null
+    val reason = o.optString("reason", "").ifEmpty { o.optString("message", "") }
+    return reason.ifEmpty { null }
+}
+
+// ---------------- SSE ----------------
+
+fun Api.danmaSseUrl(recorderId: String): String {
+    val auth = URLEncoder.encode(passkey, "UTF-8")
+    return base() + "/sse/recorder/danma?auth=$auth&id=" + URLEncoder.encode(recorderId, "UTF-8")
+}

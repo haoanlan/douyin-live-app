@@ -28,7 +28,9 @@ import androidx.core.view.WindowCompat
 import com.haoanlan.douyinlive.ui.AddRoomScreen
 import com.haoanlan.douyinlive.ui.HomeScreen
 import com.haoanlan.douyinlive.ui.LoginScreen
+import com.haoanlan.douyinlive.ui.PlayerScreen
 import com.haoanlan.douyinlive.ui.RoomDetailScreen
+import com.haoanlan.douyinlive.ui.TextPreviewScreen
 import com.haoanlan.douyinlive.ui.theme.lerpColors
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -72,8 +74,18 @@ fun AppRoot() {
     MiuixTheme(colors = colors) {
         var route by rememberSaveable { mutableStateOf("home") }
         var tab by rememberSaveable { mutableStateOf(0) }
-        BackHandler(enabled = route != "home" || (!controller.loggedIn && false)) {
-            route = "home"
+        val overlay = when {
+            !controller.loggedIn -> "login"
+            controller.playerUrl != null -> "player"
+            controller.textPreviewTitle != null -> "textpreview"
+            else -> null
+        }
+        BackHandler(enabled = overlay != null || route != "home") {
+            when {
+                controller.playerUrl != null -> controller.closePlayer()
+                controller.textPreviewTitle != null -> controller.closeTextPreview()
+                route != "home" -> route = "home"
+            }
         }
         Box(
             modifier = Modifier
@@ -81,7 +93,7 @@ fun AppRoot() {
                 .background(MiuixTheme.colorScheme.surface),
         ) {
             AnimatedContent(
-                targetState = if (!controller.loggedIn) "login" else route,
+                targetState = overlay ?: route,
                 transitionSpec = {
                     if (targetState == "login" || initialState == "login") {
                         fadeIn(tween(200)) togetherWith fadeOut(tween(160))
@@ -97,6 +109,8 @@ fun AppRoot() {
             ) { current ->
                 when {
                     current == "login" -> LoginScreen(controller)
+                    current == "player" -> PlayerScreen(controller)
+                    current == "textpreview" -> TextPreviewScreen(controller)
                     current == "add" -> AddRoomScreen(controller, onBack = { route = "home" })
                     current.startsWith("detail:") -> {
                         val id = current.removePrefix("detail:")

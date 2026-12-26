@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -34,13 +35,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haoanlan.douyinlive.AppController
+import com.haoanlan.douyinlive.data.DanmuMessage
 import com.haoanlan.douyinlive.data.RecordHistoryEntry
+import com.haoanlan.douyinlive.data.parseDanmuSse
+import com.haoanlan.douyinlive.net.Api
+import com.haoanlan.douyinlive.net.SseConnection
+import com.haoanlan.douyinlive.net.danmaSseUrl
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.Button as MiuixButton
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -53,6 +59,7 @@ import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.LocalDismissState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.window.WindowDialog
 
 @Composable
@@ -60,7 +67,6 @@ fun RoomDetailScreen(controller: AppController, roomId: String, onBack: () -> Un
     val colors = MiuixTheme.colorScheme
     val scope = rememberCoroutineScope()
     val backdrop = rememberLayerBackdrop()
-    val scrollBehavior = MiuixScrollBehavior()
     val listState = rememberLazyListState()
     val backIcon = MiuixIcons.Symbol.ChevronBackward.toImageVector()
     val room = controller.rooms.firstOrNull { it.id == roomId }
@@ -85,6 +91,26 @@ fun RoomDetailScreen(controller: AppController, roomId: String, onBack: () -> Un
         while (true) {
             delay(10000)
             controller.refreshRooms(false, silent = true)
+        }
+    }
+
+    // 实时弹幕 SSE
+    DisposableEffect(roomId) {
+        controller.clearDanmus()
+        val sse = SseConnection(
+            url = Api.danmaSseUrl(roomId),
+            onEvent = { payload ->
+                try {
+                    parseDanmuSse(JSONObject(payload))?.let { msg -> controller.pushDanmu(msg) }
+                } catch (_: Exception) {
+                }
+            },
+            onConnected = { connected -> controller.danmuConnected = connected },
+        )
+        sse.start(scope)
+        onDispose {
+            sse.close()
+            controller.danmuConnected = false
         }
     }
 
@@ -119,8 +145,7 @@ fun RoomDetailScreen(controller: AppController, roomId: String, onBack: () -> Un
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(top = paddingValues.calculateTopPadding())
-                    .navigationBarsPadding()
-                    .then(Modifier),
+                    .navigationBarsPadding(),
                 state = listState,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -184,37 +209,49 @@ fun RoomDetailScreen(controller: AppController, roomId: String, onBack: () -> Un
                     }
                     item {
                         val busy = controller.busyRoomId == room.id
-                        MiuixButton(
-                            onClick = {
-                                if (busy) return@MiuixButton
-                                scope.launch {
-                                    if (room.isRecording) controller.stopRecord(room.id)
-                                    else controller.startRecord(room.id)
-                                }
-                            },
-                            enabled = !busy,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp),
-                            colors = if (room.isRecording) {
-                                ButtonDefaults.buttonColors(
-                                    color = colors.error,
-                                    contentColor = colors.onError,
-                                )
-                            } else {
-                                ButtonDefaults.buttonColorsPrimary()
-                            },
-                            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 13.dp),
-                        ) {
-                            Text(
-                                text = when {
-                                    busy -> "处理中…"
-                                    room.isRecording -> "停止录制"
-                                    else -> "开始录制"
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            MiuixButton(
+                                onClick = {
+                                    if (busy) return@MiuixButton
+                                    scope.launch {
+                                        if (room.isRecording) controller.stopRecord(room.id)
+                                        else controller.startRecord(room.id)
+                                    }
                                 },
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                                enabled = !busy,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(50.dp),
+                                colors = if (room.isRecording) {
+                                    ButtonDefaults.buttonColors(color = colors.error, contentColor = colors.onError)
+                                } else {
+                                    ButtonDefaults.buttonColorsPrimary()
+                                },
+                                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                            ) {
+                                Text(
+                                    text = when {
+                                        busy -> "处理中…"
+                                        room.isRecording -> "停止录制"
+                                        else -> "开始录制"
+                                    },
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            if (room.living) {
+                                MiuixButton(
+                                    onClick = { scope.launch { controller.prepareLive(room) } },
+                                    modifier = Modifier.height(50.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        color = colors.tertiaryContainer,
+                                        contentColor = colors.onTertiaryContainer,
+                                    ),
+                                    insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                                ) {
+                                    Text(text = "看直播", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
                         }
                     }
                     item {
@@ -271,7 +308,30 @@ fun RoomDetailScreen(controller: AppController, roomId: String, onBack: () -> Un
                         }
                     }
                     item {
-                        SmallTitle(text = "往期录播")
+                        SmallTitle(
+                            text = if (controller.danmuConnected) "实时弹幕" else "实时弹幕（连接中…）",
+                            insideMargin = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                        )
+                    }
+                    if (controller.danmus.isEmpty()) {
+                        item {
+                            Text(
+                                text = if (room.living) "等待实时弹幕流入…" else "暂无弹幕",
+                                fontSize = 12.sp,
+                                color = colors.onSurfaceVariantSummary,
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
+                        }
+                    } else {
+                        items(controller.danmus.take(40), key = { it.hashCode() + it.user.hashCode() + it.text.hashCode() }) { dm ->
+                            DanmuRow(dm)
+                        }
+                    }
+                    item {
+                        SmallTitle(
+                            text = "往期录播",
+                            insideMargin = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                        )
                     }
                     if (controller.historyLoading) {
                         item {
@@ -293,7 +353,9 @@ fun RoomDetailScreen(controller: AppController, roomId: String, onBack: () -> Un
                         }
                     } else {
                         items(controller.history, key = { it.id }) { entry ->
-                            HistoryCard(entry)
+                            HistoryCard(entry = entry, onClick = {
+                                scope.launch { controller.prepareVod(entry) }
+                            })
                         }
                     }
                     item {
@@ -326,7 +388,8 @@ fun RoomDetailScreen(controller: AppController, roomId: String, onBack: () -> Un
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             MiuixButton(
                 onClick = {
-                    dismiss?.invoke() ?: run { confirmDelete = false }
+                    confirmDelete = false
+                    dismiss?.invoke()
                     scope.launch {
                         controller.deleteRoom(roomId)
                         if (controller.rooms.none { it.id == roomId }) onBack()
@@ -339,7 +402,7 @@ fun RoomDetailScreen(controller: AppController, roomId: String, onBack: () -> Un
                 Text(text = "删除", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
             MiuixButton(
-                onClick = { dismiss?.invoke() ?: run { confirmDelete = false } },
+                onClick = { confirmDelete = false; dismiss?.invoke() },
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(
                     color = colors.surfaceContainerHigh,
@@ -354,9 +417,32 @@ fun RoomDetailScreen(controller: AppController, roomId: String, onBack: () -> Un
 }
 
 @Composable
-private fun HistoryCard(entry: RecordHistoryEntry) {
+private fun DanmuRow(dm: DanmuMessage) {
     val colors = MiuixTheme.colorScheme
-    Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
+    Row {
+        Text(
+            text = "${dm.user}：",
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (dm.isHighlight) colors.error else colors.primary,
+        )
+        Text(
+            text = dm.text,
+            fontSize = 13.sp,
+            color = if (dm.isHighlight) colors.error else colors.onSurface,
+        )
+    }
+}
+
+@Composable
+private fun HistoryCard(entry: RecordHistoryEntry, onClick: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        insideMargin = PaddingValues(14.dp),
+        pressFeedbackType = PressFeedbackType.Sink,
+    ) {
         Column {
             Text(
                 text = entry.dateTitle,

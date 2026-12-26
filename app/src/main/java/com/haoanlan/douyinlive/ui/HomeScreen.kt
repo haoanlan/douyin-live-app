@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,16 +25,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -43,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.haoanlan.douyinlive.AppController
+import com.haoanlan.douyinlive.R
 import com.haoanlan.douyinlive.data.RecorderItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -74,13 +74,22 @@ fun HomeScreen(
     onAdd: () -> Unit,
 ) {
     val backdrop = rememberLayerBackdrop()
-    val pagerState = rememberPagerState(initialPage = initialTab, pageCount = { 2 })
-    val roomListState = rememberLazyListState()
-    val mineListState = rememberLazyListState()
-    val scrollBehaviors = listOf(MiuixScrollBehavior(), MiuixScrollBehavior())
+    val pagerState = rememberPagerState(initialPage = initialTab, pageCount = { 4 })
+    val listStates = listOf(
+        rememberLazyListState(),
+        rememberLazyListState(),
+        rememberLazyListState(),
+        rememberLazyListState(),
+    )
+    val scrollBehaviors = listOf(
+        MiuixScrollBehavior(),
+        MiuixScrollBehavior(),
+        MiuixScrollBehavior(),
+        MiuixScrollBehavior(),
+    )
     val scope = rememberCoroutineScope()
     val currentTab = pagerState.currentPage
-    val titles = listOf("抖音录播", "我的")
+    val titles = listOf("抖音录播", "队列", "文件", "我的")
 
     LaunchedEffect(pagerState.currentPage) { onTabSelected(pagerState.currentPage) }
 
@@ -92,12 +101,12 @@ fun HomeScreen(
         }
     }
 
-    val navItems = remember {
-        listOf(
-            GlassNavigationItem(icon = MiuixIcons.Symbol.Video.toImageVector(), label = "房间"),
-            GlassNavigationItem(icon = MiuixIcons.Symbol.Settings.toImageVector(), label = "我的"),
-        )
-    }
+    val navItems = listOf(
+        GlassNavigationItem(icon = MiuixIcons.Symbol.Video.toImageVector(), label = "房间"),
+        GlassNavigationItem(icon = ImageVector.vectorResource(R.drawable.tabler_ic_stack_2_outline), label = "队列"),
+        GlassNavigationItem(icon = ImageVector.vectorResource(R.drawable.tabler_ic_folder_outline), label = "文件"),
+        GlassNavigationItem(icon = MiuixIcons.Symbol.Settings.toImageVector(), label = "我的"),
+    )
 
     Scaffold(
         containerColor = MiuixTheme.colorScheme.surface,
@@ -107,19 +116,17 @@ fun HomeScreen(
                 title = titles[currentTab],
                 largeTitle = titles[currentTab],
                 backdrop = backdrop,
-                isContentScrolled = (if (currentTab == 0) roomListState else mineListState).canScrollBackward,
+                isContentScrolled = listStates[currentTab].canScrollBackward,
                 scrollBehavior = scrollBehaviors[currentTab],
                 actions = {
                     if (currentTab == 0) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            MiuixButton(
-                                onClick = { onAdd() },
-                                colors = ButtonDefaults.buttonColorsPrimary(),
-                                minHeight = 36.dp,
-                                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            ) {
-                                Text(text = "添加", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            }
+                        MiuixButton(
+                            onClick = { onAdd() },
+                            colors = ButtonDefaults.buttonColorsPrimary(),
+                            minHeight = 36.dp,
+                            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Text(text = "添加", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 },
@@ -135,7 +142,7 @@ fun HomeScreen(
                 backdrop = backdrop,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
+                    .padding(horizontal = 16.dp),
             )
         },
     ) { paddingValues ->
@@ -150,20 +157,31 @@ fun HomeScreen(
                 .fillMaxSize()
                 .layerBackdrop(backdrop),
         ) {
-            HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
-                if (page == 0) {
-                    RoomsContent(
+            HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
+                when (page) {
+                    0 -> RoomsContent(
                         controller = controller,
-                        listState = roomListState,
+                        listState = listStates[0],
                         scrollBehavior = scrollBehaviors[0],
                         contentPadding = pagePadding,
                         onOpenRoom = onOpenRoom,
                     )
-                } else {
-                    MineContent(
+                    1 -> QueueContent(
                         controller = controller,
-                        listState = mineListState,
+                        listState = listStates[1],
                         scrollBehavior = scrollBehaviors[1],
+                        contentPadding = pagePadding,
+                    )
+                    2 -> FilesContent(
+                        controller = controller,
+                        listState = listStates[2],
+                        scrollBehavior = scrollBehaviors[2],
+                        contentPadding = pagePadding,
+                    )
+                    else -> MineContent(
+                        controller = controller,
+                        listState = listStates[3],
+                        scrollBehavior = scrollBehaviors[3],
                         contentPadding = pagePadding,
                     )
                 }
@@ -230,7 +248,6 @@ private fun RoomsContent(
             RoomCard(
                 item = room,
                 now = now,
-                busy = controller.busyRoomId == room.id,
                 onClick = { onOpenRoom(room.id) },
             )
         }
@@ -313,7 +330,6 @@ fun RoomAvatar(item: RecorderItem, size: Dp) {
 private fun RoomCard(
     item: RecorderItem,
     now: Long,
-    busy: Boolean,
     onClick: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -363,7 +379,7 @@ private fun RoomCard(
                 }
             } else {
                 Text(
-                    text = if (busy) "…" else "监听中",
+                    text = "监听中",
                     fontSize = 11.sp,
                     color = colors.onSurfaceVariantSummary,
                 )
