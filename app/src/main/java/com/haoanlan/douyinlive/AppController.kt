@@ -191,8 +191,8 @@ class AppController(private val app: Application) {
                 } catch (_: Exception) {
                 }
             }
-            // 保持后端返回顺序（按创建时间），不按状态重排，避免卡片位置跳动
-            rooms = list.map { r -> applyLive(r) }
+            // 参考上游：录制中 → 直播中 → 监听中 → 已暂停；同组内保持后端顺序（稳定排序，不抖动）
+            rooms = list.map { r -> applyLive(r) }.sortedBy { it.visualSortRank }
             roomsLoaded = true
             // 首页/我的页的实时状态：队列任务数 + 服务器磁盘
             try {

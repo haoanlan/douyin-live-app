@@ -37,11 +37,11 @@ data class RecorderItem(
             else -> providerId
         }
 
-    /** 录制中(0) -> 直播中/已停录(1) -> 监听中(2) -> 已暂停监听(3) */
+    /** 置顶顺序（同上游）：录制中(0) -> 直播中(1) -> 监听中(2) -> 已暂停(3) */
     val visualSortRank: Int
         get() = when {
             isRecording -> 0
-            living || tempStopIntervalCheck -> 1
+            living -> 1
             disableAutoCheck -> 3
             else -> 2
         }
