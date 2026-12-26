@@ -120,7 +120,7 @@ private fun ThemeOption(
     val selected = controller.themeMode == mode
     val colors = MiuixTheme.colorScheme
     MiuixButton(
-        onClick = { controller.setThemeMode(mode) },
+        onClick = { controller.updateThemeMode(mode) },
         modifier = modifier,
         colors = if (selected) {
             ButtonDefaults.buttonColorsPrimary()

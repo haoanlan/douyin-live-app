@@ -53,7 +53,7 @@ class AppController(app: Application) {
         Api.passkey = passkey
     }
 
-    fun setThemeMode(mode: String) {
+    fun updateThemeMode(mode: String) {
         themeMode = mode
         prefs.edit().putString("theme_mode", mode).apply()
     }
