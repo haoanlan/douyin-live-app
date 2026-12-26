@@ -473,6 +473,16 @@ class AppController(private val app: Application) {
         }
     }
 
+    /** 详情页内嵌播放用：只取直播流地址，不切全屏播放器 */
+    suspend fun fetchLiveStreamUrl(roomId: String): String? = withContext(Dispatchers.IO) {
+        try {
+            Api.liveStreamUrl(roomId)
+        } catch (e: Exception) {
+            if (isAuthError(e)) logout()
+            null
+        }
+    }
+
     suspend fun prepareLive(room: RecorderItem): Boolean = withContext(Dispatchers.IO) {
         try {
             val url = Api.liveStreamUrl(room.id)
