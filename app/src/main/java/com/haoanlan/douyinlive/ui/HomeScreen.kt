@@ -31,7 +31,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.vectorResource
@@ -41,6 +44,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import java.util.Locale
 import com.haoanlan.douyinlive.AppController
 import com.composables.icons.tabler.outline.R as TablerOutline
 import com.haoanlan.douyinlive.data.RecorderItem
@@ -223,23 +227,40 @@ private fun RoomsContent(
                 })
             }
         }
+        item {
+            val colors = MiuixTheme.colorScheme
+            val disk = controller.diskSpace
+            val activeQueue = controller.tasks.count { it.isActive }
+            val diskLow = disk != null && disk.freeGb < 15.0
+            Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    MetricCell(
+                        label = "录制中",
+                        value = "$recording / ${controller.rooms.size}",
+                        valueColor = if (recording > 0) colors.primary else colors.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    MetricCell(
+                        label = "队列",
+                        value = "$activeQueue",
+                        valueColor = if (activeQueue > 0) colors.primary else colors.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    MetricCell(
+                        label = "可用空间",
+                        value = disk?.let { String.format(Locale.US, "%.1fG", it.freeGb) } ?: "--",
+                        valueColor = if (diskLow) colors.error else colors.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
         if (controller.actionError != null) {
             item {
                 Text(
                     text = controller.actionError ?: "",
                     fontSize = 12.sp,
                     color = MiuixTheme.colorScheme.error,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
-            }
-        }
-        if (controller.rooms.isNotEmpty()) {
-            item {
-                Text(
-                    text = if (recording > 0) "录制中 $recording · 共 ${controller.rooms.size} 个直播间"
-                    else "共 ${controller.rooms.size} 个直播间",
-                    fontSize = 12.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
             }
@@ -327,6 +348,25 @@ fun RoomAvatar(item: RecorderItem, size: Dp) {
 }
 
 @Composable
+private fun MetricCell(label: String, value: String, valueColor: Color, modifier: Modifier = Modifier) {
+    Column(modifier = modifier) {
+        Text(
+            text = value,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = valueColor,
+            maxLines = 1,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+    }
+}
+
+@Composable
 private fun RoomCard(
     item: RecorderItem,
     now: Long,
@@ -336,53 +376,140 @@ private fun RoomCard(
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        insideMargin = PaddingValues(14.dp),
+        insideMargin = PaddingValues(0.dp),
         pressFeedbackType = PressFeedbackType.Sink,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            RoomAvatar(item = item, size = 44.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = item.ownerName,
-                    style = MiuixTheme.textStyles.title4,
-                    color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = item.elapsedText(now) + " · " + item.metaSummary,
-                    fontSize = 12.sp,
-                    color = if (item.isRecording) colors.primary else colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            if (item.isRecording || item.living) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .background(colors.surfaceContainerHigh),
+            ) {
+                val img = item.coverUrl ?: item.avatarUrl
+                if (img != null) {
+                    AsyncImage(
+                        model = img,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                } else {
+                    Text(
+                        text = item.ownerName.take(1).ifEmpty { "抖" },
+                        fontSize = 44.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurfaceVariantSummary,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                }
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .fillMaxSize()
                         .background(
-                            if (item.isRecording) colors.primary.copy(alpha = 0.14f)
-                            else colors.tertiaryContainer
-                        )
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.62f))
+                            )
+                        ),
+                )
+                // 左上：状态
+                val badgeText = when {
+                    item.isRecording -> "录制中"
+                    item.living -> "直播中"
+                    item.tempStopIntervalCheck -> "已停录"
+                    item.disableAutoCheck -> "已暂停监听"
+                    else -> "监听中"
+                }
+                val badgeColor = when {
+                    item.isRecording -> colors.primary
+                    item.living -> colors.tertiaryContainer
+                    else -> Color.Black.copy(alpha = 0.45f)
+                }
+                val badgeTextColor = when {
+                    item.isRecording -> colors.onPrimary
+                    item.living -> colors.onTertiaryContainer
+                    else -> Color.White
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(badgeColor)
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 ) {
                     Text(
-                        text = if (item.isRecording) "录制中" else "直播中",
+                        text = badgeText,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (item.isRecording) colors.primary else colors.onTertiaryContainer,
+                        color = badgeTextColor,
                     )
                 }
-            } else {
+                // 左下：时间 / 大小
+                val bottomText = if (item.isRecording) item.elapsedText(now) else item.metaSummary
                 Text(
-                    text = "监听中",
-                    fontSize = 11.sp,
-                    color = colors.onSurfaceVariantSummary,
+                    text = bottomText,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 12.dp, end = 120.dp, bottom = 10.dp),
                 )
+                // 右下：录制线路
+                val line = when {
+                    !item.usedStream.isNullOrEmpty() -> item.usedStream
+                    item.isRecording -> "原画"
+                    else -> "自动"
+                }
+                Text(
+                    text = "线路 $line",
+                    fontSize = 11.sp,
+                    color = Color.White.copy(alpha = 0.88f),
+                    maxLines = 1,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 12.dp, bottom = 11.dp),
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RoomAvatar(item = item, size = 34.dp)
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.ownerName,
+                        style = MiuixTheme.textStyles.title4,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(1.dp))
+                    Text(
+                        text = listOfNotNull(
+                            item.platformLabel,
+                            item.roomTitle.takeIf { it.isNotEmpty() } ?: "房间号 ${item.channelId}",
+                        ).joinToString(" · "),
+                        fontSize = 11.sp,
+                        color = colors.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (item.isRecording) {
+                    Text(
+                        text = item.elapsedText(now),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.primary,
+                    )
+                }
             }
         }
     }

@@ -95,6 +95,36 @@ fun groupTasksByPid(raw: List<QueueTaskItem>): List<QueueTaskItem> {
         }
 }
 
+data class DiskSpaceInfo(
+    val totalGb: Double,
+    val freeGb: Double,
+    val usedGb: Double,
+    val usedPercentage: Double,
+) {
+    val usedFraction: Double
+        get() = if (totalGb <= 0) (usedPercentage / 100.0).coerceIn(0.0, 1.0)
+        else (usedGb / totalGb).coerceIn(0.0, 1.0)
+
+    val estimatedRecordHours: Int
+        get() = (freeGb / 3.3).toInt().coerceAtLeast(0)
+}
+
+fun parseDiskSpace(o: JSONObject): DiskSpaceInfo {
+    fun d(name: String): Double = o.optDouble(name, 0.0).let { if (it.isNaN()) 0.0 else it }
+    var total = d("total")
+    var free = d("free")
+    var used = d("used")
+    if (total > 1024.0 * 1024.0) {
+        val gb = 1024.0 * 1024.0 * 1024.0
+        total /= gb
+        free /= gb
+        used /= gb
+    }
+    var pct = d("usedPercentage")
+    if (pct <= 0.0 && total > 0.0) pct = used / total * 100.0
+    return DiskSpaceInfo(totalGb = total, freeGb = free, usedGb = used, usedPercentage = pct)
+}
+
 private val VIDEO_EXT = listOf(".mp4", ".flv", ".ts", ".mkv", ".m4v", ".webm", ".m4s")
 private val TEXT_EXT = listOf(".ass", ".xml", ".srt", ".txt", ".json")
 

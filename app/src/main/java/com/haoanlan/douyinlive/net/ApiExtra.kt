@@ -1,8 +1,10 @@
 package com.haoanlan.douyinlive.net
 
+import com.haoanlan.douyinlive.data.DiskSpaceInfo
 import com.haoanlan.douyinlive.data.QueueTaskItem
 import com.haoanlan.douyinlive.data.ServerFileListing
 import com.haoanlan.douyinlive.data.groupTasksByPid
+import com.haoanlan.douyinlive.data.parseDiskSpace
 import com.haoanlan.douyinlive.data.parseFileListing
 import com.haoanlan.douyinlive.data.parseTask
 import org.json.JSONArray
@@ -14,6 +16,12 @@ private fun Api.base(): String = baseUrl.trim().trimEnd('/')
 fun Api.fullUrl(path: String): String {
     if (path.startsWith("http://") || path.startsWith("https://")) return path
     return base() + (if (path.startsWith("/")) path else "/$path")
+}
+
+fun Api.diskSpace(): DiskSpaceInfo? {
+    val raw = request("GET", "/common/diskSpace")
+    val o = raw as? JSONObject ?: return null
+    return parseDiskSpace(o)
 }
 
 // ---------------- Task queue ----------------

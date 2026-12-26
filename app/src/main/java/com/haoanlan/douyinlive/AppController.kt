@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.haoanlan.douyinlive.data.QueueTaskItem
 import com.haoanlan.douyinlive.data.DanmuMessage
+import com.haoanlan.douyinlive.data.DiskSpaceInfo
 import com.haoanlan.douyinlive.data.RecordHistoryEntry
 import com.haoanlan.douyinlive.data.RecorderItem
 import com.haoanlan.douyinlive.data.ResolvedChannel
@@ -22,6 +23,7 @@ import com.haoanlan.douyinlive.net.applyVideoId
 import com.haoanlan.douyinlive.net.cancelTask
 import com.haoanlan.douyinlive.net.createFileDownload
 import com.haoanlan.douyinlive.net.deleteFile
+import com.haoanlan.douyinlive.net.diskSpace
 import com.haoanlan.douyinlive.net.liveStreamUrl
 import com.haoanlan.douyinlive.net.fullUrl
 import com.haoanlan.douyinlive.net.listFiles
@@ -69,6 +71,9 @@ class AppController(private val app: Application) {
     var autoRecord by mutableStateOf<Boolean?>(null)
         private set
     var detailBusy by mutableStateOf(false)
+        private set
+
+    var diskSpace by mutableStateOf<DiskSpaceInfo?>(null)
         private set
 
     // ---- 队列 ----
@@ -177,6 +182,26 @@ class AppController(private val app: Application) {
             val list = withContext(Dispatchers.IO) { Api.listRooms(fetchLive) }
             rooms = list.sortedBy { it.visualSortRank }
             roomsLoaded = true
+            // 首页/我的页的实时状态：队列任务数 + 服务器磁盘
+            try {
+                val disk = withContext(Dispatchers.IO) { Api.diskSpace() }
+                if (disk != null) diskSpace = disk
+            } catch (_: Exception) {
+            }
+            try {
+                val list2 = withContext(Dispatchers.IO) { Api.listTasks() }
+                tasks = list2.sortedBy {
+                    when {
+                        it.isRunning -> 0
+                        it.isPaused -> 1
+                        it.isPending -> 2
+                        it.isError -> 3
+                        else -> 4
+                    }
+                }
+                tasksLoaded = true
+            } catch (_: Exception) {
+            }
         } catch (e: Exception) {
             if (isAuthError(e)) logout() else listError = e.message ?: "加载失败"
         } finally {
