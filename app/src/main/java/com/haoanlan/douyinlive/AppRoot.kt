@@ -1,0 +1,116 @@
+package com.haoanlan.douyinlive
+
+import android.app.Activity
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import com.haoanlan.douyinlive.ui.AddRoomScreen
+import com.haoanlan.douyinlive.ui.HomeScreen
+import com.haoanlan.douyinlive.ui.LoginScreen
+import com.haoanlan.douyinlive.ui.RoomDetailScreen
+import com.haoanlan.douyinlive.ui.theme.lerpColors
+import top.yukonga.miuix.kmp.theme.ColorSchemeMode
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.ThemeController
+
+@Composable
+fun AppRoot() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val controller = remember { AppController(context.applicationContext as android.app.Application) }
+    val systemDark = isSystemInDarkTheme()
+    val dark = when (controller.themeMode) {
+        "dark" -> true
+        "light" -> false
+        else -> systemDark
+    }
+    val view = LocalView.current
+
+    SideEffect {
+        if (!view.isInEditMode) {
+            (view.context as? Activity)?.window?.let { window ->
+                val insets = WindowCompat.getInsetsController(window, view)
+                insets.isAppearanceLightStatusBars = !dark
+                insets.isAppearanceLightNavigationBars = !dark
+            }
+        }
+    }
+
+    val lightController = remember { ThemeController(colorSchemeMode = ColorSchemeMode.Light, isDark = false) }
+    val darkController = remember { ThemeController(colorSchemeMode = ColorSchemeMode.Dark, isDark = true) }
+    val lightColors = lightController.currentColors()
+    val darkColors = darkController.currentColors()
+    val fraction by animateFloatAsState(
+        targetValue = if (dark) 1f else 0f,
+        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+        label = "themeFraction",
+    )
+    val colors = remember(lightColors, darkColors, fraction) {
+        lerpColors(lightColors, darkColors, fraction)
+    }
+
+    MiuixTheme(colors = colors) {
+        var route by rememberSaveable { mutableStateOf("home") }
+        var tab by rememberSaveable { mutableStateOf(0) }
+        BackHandler(enabled = route != "home" || (!controller.loggedIn && false)) {
+            route = "home"
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MiuixTheme.colorScheme.surface),
+        ) {
+            AnimatedContent(
+                targetState = if (!controller.loggedIn) "login" else route,
+                transitionSpec = {
+                    if (targetState == "login" || initialState == "login") {
+                        fadeIn(tween(200)) togetherWith fadeOut(tween(160))
+                    } else if (targetState != "home") {
+                        (slideInHorizontally(tween(280)) { it } + fadeIn(tween(160))) togetherWith
+                            (slideOutHorizontally(tween(280)) { -it / 4 } + fadeOut(tween(160)))
+                    } else {
+                        (slideInHorizontally(tween(280)) { -it / 4 } + fadeIn(tween(160))) togetherWith
+                            (slideOutHorizontally(tween(280)) { it } + fadeOut(tween(160)))
+                    }
+                },
+                label = "route",
+            ) { current ->
+                when {
+                    current == "login" -> LoginScreen(controller)
+                    current == "add" -> AddRoomScreen(controller, onBack = { route = "home" })
+                    current.startsWith("detail:") -> {
+                        val id = current.removePrefix("detail:")
+                        RoomDetailScreen(controller, roomId = id, onBack = { route = "home" })
+                    }
+                    else -> HomeScreen(
+                        controller = controller,
+                        initialTab = tab,
+                        onTabSelected = { tab = it },
+                        onOpenRoom = { id -> route = "detail:$id" },
+                        onAdd = { route = "add" },
+                    )
+                }
+            }
+        }
+    }
+}
