@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import com.haoanlan.douyinlive.data.QueueTaskItem
 import com.haoanlan.douyinlive.data.DanmuMessage
 import com.haoanlan.douyinlive.data.DiskSpaceInfo
+import org.json.JSONObject
 import com.haoanlan.douyinlive.data.RecordHistoryEntry
 import com.haoanlan.douyinlive.data.RecorderItem
 import com.haoanlan.douyinlive.data.ResolvedChannel
@@ -24,6 +25,7 @@ import com.haoanlan.douyinlive.net.cancelTask
 import com.haoanlan.douyinlive.net.createFileDownload
 import com.haoanlan.douyinlive.net.deleteFile
 import com.haoanlan.douyinlive.net.diskSpace
+import com.haoanlan.douyinlive.net.liveInfo
 import com.haoanlan.douyinlive.net.liveStreamUrl
 import com.haoanlan.douyinlive.net.fullUrl
 import com.haoanlan.douyinlive.net.listFiles
@@ -40,6 +42,9 @@ import kotlinx.coroutines.withContext
 
 class AppController(private val app: Application) {
     private val prefs = app.getSharedPreferences("douyinlive", Context.MODE_PRIVATE)
+
+    /** live-info 缓存（按 channelId），只在首屏/手动刷新更新，避免轮询把开播状态和封面冲掉 */
+    private var liveCache: Map<String, JSONObject> = emptyMap()
 
     var server by mutableStateOf(prefs.getString("server", "") ?: "")
         private set
@@ -179,8 +184,15 @@ class AppController(private val app: Application) {
         if (!silent) refreshing = true
         listError = null
         try {
-            val list = withContext(Dispatchers.IO) { Api.listRooms(fetchLive) }
-            rooms = list.sortedBy { it.visualSortRank }
+            val list = withContext(Dispatchers.IO) { Api.listRooms(false) }
+            if (fetchLive) {
+                try {
+                    liveCache = withContext(Dispatchers.IO) { Api.liveInfo(list.map { it.id }) }
+                } catch (_: Exception) {
+                }
+            }
+            // 保持后端返回顺序（按创建时间），不按状态重排，避免卡片位置跳动
+            rooms = list.map { r -> applyLive(r) }
             roomsLoaded = true
             // 首页/我的页的实时状态：队列任务数 + 服务器磁盘
             try {
@@ -299,6 +311,28 @@ class AppController(private val app: Application) {
     }
 
     // ---------------- 队列 ----------------
+
+    private fun applyLive(r: com.haoanlan.douyinlive.data.RecorderItem): com.haoanlan.douyinlive.data.RecorderItem {
+        val info = liveCache[r.channelId]
+        val owner = info?.optString("owner", "")?.trim().orEmpty()
+        val title = info?.optString("title", "")?.trim().orEmpty()
+        val avatar = info?.optString("avatar", "")?.trim().orEmpty()
+        val cover = info?.optString("cover", "")?.trim().orEmpty()
+        val living = info?.optBoolean("living", false) ?: r.living
+        val baseAvatar = if (avatar.startsWith("http")) avatar else r.avatarUrl
+        return r.copy(
+            ownerName = if (owner.isNotEmpty() && (r.ownerName.startsWith("直播间 ") || r.ownerName.isBlank())) owner else r.ownerName,
+            roomTitle = if (title.isNotEmpty()) title else r.roomTitle,
+            living = living,
+            avatarUrl = upgradeAvatar(baseAvatar),
+            coverUrl = if (cover.startsWith("http")) cover else r.coverUrl,
+        )
+    }
+
+    private fun upgradeAvatar(url: String?): String? {
+        if (url.isNullOrEmpty()) return url
+        return if (url.contains("/100x100/")) url.replace("/100x100/", "/720x720/") else url
+    }
 
     suspend fun refreshTasks(silent: Boolean = true) {
         if (!silent) tasksError = null

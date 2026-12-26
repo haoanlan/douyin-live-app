@@ -197,9 +197,8 @@ fun RoomDetailScreen(controller: AppController, roomId: String, onBack: () -> Un
                                 Spacer(Modifier.height(4.dp))
                                 Text(
                                     text = listOf(
-                                        room.state,
+                                        room.statusLabel,
                                         room.metaSummary,
-                                        if (room.living) "开播中" else "未开播",
                                     ).joinToString(" · "),
                                     fontSize = 12.sp,
                                     color = colors.onSurfaceVariantSummary,

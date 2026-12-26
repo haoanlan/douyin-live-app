@@ -60,6 +60,24 @@ fun Api.removeTasks(ids: List<String>) {
 
 fun Api.removeTaskFile(taskId: String) { request("POST", "/task/$taskId/removeFile") }
 
+fun Api.liveInfo(ids: List<String>): Map<String, JSONObject> {
+    if (ids.isEmpty()) return emptyMap()
+    val body = JSONObject().apply {
+        put("ids", JSONArray(ids))
+        put("forceRequest", false)
+    }
+    val payload = unwrap(request("POST", "/recorder/manager/live-info", body = body))
+    val out = HashMap<String, JSONObject>()
+    if (payload is JSONArray) {
+        for (i in 0 until payload.length()) {
+            val o = payload.optJSONObject(i) ?: continue
+            val cid = o.optString("channelId", "")
+            if (cid.isNotEmpty()) out[cid] = o
+        }
+    }
+    return out
+}
+
 // ---------------- Files ----------------
 
 fun Api.listFiles(path: String?): ServerFileListing {

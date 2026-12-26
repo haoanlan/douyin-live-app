@@ -46,6 +46,15 @@ data class RecorderItem(
             else -> 2
         }
 
+    /** 只保留四种状态：录制中 / 直播中 / 已暂停 / 监听中 */
+    val statusLabel: String
+        get() = when {
+            isRecording -> "录制中"
+            living -> "直播中"
+            disableAutoCheck -> "已暂停"
+            else -> "监听中"
+        }
+
     fun elapsedText(nowMs: Long): String {
         if (isRecording) {
             val start = recordStartTimeMs
@@ -56,8 +65,8 @@ data class RecorderItem(
             if (!progressTimeText.isNullOrEmpty()) return progressTimeText
             return "录制中"
         }
-        if (living || tempStopIntervalCheck) return if (living) "直播中" else "已停录"
-        return if (disableAutoCheck) "已暂停监听" else "监听中"
+        if (living) return "直播中"
+        return if (disableAutoCheck) "已暂停" else "监听中"
     }
 
     val metaSummary: String

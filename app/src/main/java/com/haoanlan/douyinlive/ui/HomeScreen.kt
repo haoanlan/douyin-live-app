@@ -287,16 +287,18 @@ private fun RoomsContent(
             val subFg = fg.copy(alpha = 0.68f)
             val accent = if (recording > 0) Color.White else colors.primary
             Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(heroBg)
                         .padding(horizontal = 16.dp, vertical = 16.dp),
-                    verticalAlignment = Alignment.Top,
                 ) {
-                    // 左：正在录制
-                    Column(modifier = Modifier.weight(1.1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                    // 标题行
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier.weight(1.1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Box(
                                 modifier = Modifier
                                     .size(8.dp)
@@ -315,8 +317,28 @@ private fun RoomsContent(
                                 maxLines = 1,
                             )
                         }
-                        Spacer(Modifier.height(8.dp))
-                        Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = "队列任务",
+                            fontSize = 11.sp,
+                            color = subFg,
+                            maxLines = 1,
+                            modifier = Modifier.weight(0.95f),
+                        )
+                        Text(
+                            text = "可用空间",
+                            fontSize = 11.sp,
+                            color = subFg,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1.15f),
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    // 数值行：底部对齐
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                        Row(
+                            modifier = Modifier.weight(1.1f),
+                            verticalAlignment = Alignment.Bottom,
+                        ) {
                             Text(
                                 text = "$recording",
                                 fontSize = 40.sp,
@@ -333,21 +355,14 @@ private fun RoomsContent(
                                 modifier = Modifier.padding(bottom = 6.dp),
                             )
                         }
-                    }
-                    // 中：队列
-                    Column(modifier = Modifier.weight(0.95f)) {
-                        Text(
-                            text = "队列任务",
-                            fontSize = 11.sp,
-                            color = subFg,
-                            maxLines = 1,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Row(verticalAlignment = Alignment.Bottom) {
+                        Row(
+                            modifier = Modifier.weight(0.95f),
+                            verticalAlignment = Alignment.Bottom,
+                        ) {
                             Text(
                                 text = "${activeTasks.size}",
                                 fontSize = 24.sp,
-                                lineHeight = 28.sp,
+                                lineHeight = 26.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (activeTasks.isNotEmpty()) accent else fg,
                             )
@@ -356,28 +371,13 @@ private fun RoomsContent(
                                 text = "个",
                                 fontSize = 12.sp,
                                 color = subFg,
-                                modifier = Modifier.padding(bottom = 4.dp),
+                                modifier = Modifier.padding(bottom = 3.dp),
                             )
                         }
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = if (activeTasks.isEmpty()) "空闲中"
-                            else "运行 $runningTasks · 排队 $pendingTasks",
-                            fontSize = 10.sp,
-                            color = subFg,
-                            maxLines = 1,
-                        )
-                    }
-                    // 右：存储空间
-                    Column(modifier = Modifier.weight(1.15f)) {
-                        Text(
-                            text = "可用空间",
-                            fontSize = 11.sp,
-                            color = subFg,
-                            maxLines = 1,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier.weight(1.15f),
+                            verticalAlignment = Alignment.Bottom,
+                        ) {
                             DiskRing(
                                 fraction = (disk?.usedFraction ?: 0.0).toFloat(),
                                 color = if (diskLow) Color(0xFFEF4444) else accent,
@@ -387,7 +387,7 @@ private fun RoomsContent(
                                 diameter = 44.dp,
                             )
                             Spacer(Modifier.width(8.dp))
-                            Column {
+                            Column(modifier = Modifier.padding(bottom = 1.dp)) {
                                 Text(
                                     text = disk?.let { String.format(Locale.US, "%.1f GB", it.freeGb) } ?: "—",
                                     fontSize = 15.sp,
@@ -602,13 +602,7 @@ private fun RoomCard(
                             )
                         ),
                 )
-                val badgeText = when {
-                    item.isRecording -> "录制中"
-                    item.living -> "直播中"
-                    item.tempStopIntervalCheck -> "已停录"
-                    item.disableAutoCheck -> "已停听"
-                    else -> "监听中"
-                }
+                val badgeText = item.statusLabel
                 val badgeBg = when {
                     item.isRecording -> colors.primary
                     item.living -> colors.tertiaryContainer
@@ -662,19 +656,11 @@ private fun RoomCard(
                     item.isRecording -> "原画"
                     else -> "自动"
                 }
-                val stateLabel = when {
-                    item.isRecording -> "录制中"
-                    item.tempStopIntervalCheck -> "暂歇检查"
-                    item.disableAutoCheck -> "已停听"
-                    item.living -> "开播中"
-                    item.state == "idle" -> "空闲"
-                    item.state == "stopping-record" -> "收尾中"
-                    else -> item.state
-                }
                 val sub = when {
                     item.isRecording && item.metaSummary.isNotEmpty() -> "线路 $line · ${item.metaSummary}"
                     item.isRecording -> "线路 $line"
-                    else -> "$line · $stateLabel"
+                    item.roomTitle.isNotEmpty() -> item.roomTitle
+                    else -> "房间 ${item.channelId}"
                 }
                 Text(
                     text = sub,
