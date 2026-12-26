@@ -45,7 +45,7 @@ import top.yukonga.miuix.kmp.theme.LocalDismissState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 
-private val QUEUE_TABS = listOf("全部", "进行中", "暂停中", "错误")
+private val QUEUE_TABS = listOf("全部", "视频处理", "进行中", "暂停中", "错误")
 
 @Composable
 fun QueueContent(
@@ -68,14 +68,16 @@ fun QueueContent(
     }
 
     val all = controller.tasks
+    val videoList = all.filter { isVideoTask(it.type) }
     val runningList = all.filter { it.isRunning || it.isPending }
     val pausedList = all.filter { it.isPaused }
     val errorList = all.filter { it.isError }
-    val counts = listOf(all.size, runningList.size, pausedList.size, errorList.size)
+    val counts = listOf(all.size, videoList.size, runningList.size, pausedList.size, errorList.size)
     val shown = when (tab) {
-        1 -> runningList
-        2 -> pausedList
-        3 -> errorList
+        1 -> videoList
+        2 -> runningList
+        3 -> pausedList
+        4 -> errorList
         else -> all
     }
 
@@ -97,7 +99,7 @@ fun QueueContent(
                         selected = tab == index,
                         onClick = { tab = index },
                     )
-                    if (index != QUEUE_TABS.lastIndex) Spacer(Modifier.width(18.dp))
+                    if (index != QUEUE_TABS.lastIndex) Spacer(Modifier.width(12.dp))
                 }
                 Spacer(Modifier.weight(1f))
                 if (all.any { it.isCompleted || it.isError }) {
@@ -142,8 +144,9 @@ fun QueueContent(
                         text = when {
                             !controller.tasksLoaded -> "正在加载…"
                             tab == 0 -> "队列是空的"
-                            tab == 1 -> "没有进行中的任务"
-                            tab == 2 -> "没有暂停中的任务"
+                            tab == 1 -> "没有视频处理任务"
+                            tab == 2 -> "没有进行中的任务"
+                            tab == 3 -> "没有暂停中的任务"
                             else -> "没有出错的任务"
                         },
                         fontSize = 14.sp,
@@ -222,15 +225,15 @@ private fun QueueTab(label: String, count: Int, selected: Boolean, onClick: () -
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = label,
-                fontSize = 14.sp,
+                fontSize = 13.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 color = if (selected) colors.onSurface else colors.onSurfaceVariantSummary,
             )
             if (count > 0) {
-                Spacer(Modifier.width(3.dp))
+                Spacer(Modifier.width(2.dp))
                 Text(
                     text = "$count",
-                    fontSize = 10.sp,
+                    fontSize = 9.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = if (selected) colors.primary else colors.onSurfaceVariantSummary,
                 )
@@ -246,6 +249,16 @@ private fun QueueTab(label: String, count: Int, selected: Boolean, onClick: () -
         )
     }
 }
+
+/** 视频处理 = 压制/转码 + 文件上传，都属于处理类任务 */
+private fun isVideoTask(type: String): Boolean =
+    type.contains("ffmpeg", true) ||
+        type.contains("upload", true) ||
+        type.contains("bili", true) ||
+        type.contains("video", true) ||
+        type.contains("transcode", true) ||
+        type.contains("convert", true) ||
+        type.contains("handle", true)
 
 private val TASK_PREFIX = Regex("^[^:：]{1,10}[:：]\\s*")
 

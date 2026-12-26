@@ -230,6 +230,14 @@ fun HomeScreen(
                         fontWeight = FontWeight.Bold,
                         color = colors.onSurface,
                     )
+                    if (currentTab == 0 && controller.refreshing) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "刷新中…",
+                            fontSize = 12.sp,
+                            color = colors.primary,
+                        )
+                    }
                     Spacer(Modifier.weight(1f))
                     if (currentTab == 0) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -326,6 +334,8 @@ private fun RoomsContent(
         isRefreshing = controller.refreshing,
         onRefresh = { scope.launch { controller.refreshRooms(true) } },
         pullToRefreshState = ptrState,
+        refreshTexts = listOf("", "", "", ""),
+        color = Color.Transparent,
         modifier = Modifier.fillMaxSize(),
     ) {
     LazyVerticalGrid(

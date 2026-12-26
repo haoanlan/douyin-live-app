@@ -272,7 +272,7 @@ class AppController(private val app: Application) {
         } catch (e: Exception) {
             if (isAuthError(e)) logout() else listError = e.message ?: "加载失败"
         } finally {
-            refreshing = false
+            if (!silent) refreshing = false
         }
     }
 
