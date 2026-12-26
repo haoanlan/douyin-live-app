@@ -105,7 +105,7 @@ fun HomeScreen(
     )
     val scope = rememberCoroutineScope()
     val currentTab = pagerState.currentPage
-    val titles = listOf("抖音录播", "队列", "文件", "我的")
+    val titles = listOf("录播tools", "队列", "文件", "我的")
     var searching by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
 
@@ -207,7 +207,9 @@ fun HomeScreen(
                     .padding(start = 20.dp, end = 16.dp, top = 6.dp, bottom = 26.dp),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -261,13 +263,15 @@ fun HomeScreen(
                     }
                 }
                 if (currentTab == 0 && searching) {
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(8.dp))
                     TextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
                         singleLine = true,
                         label = "搜索直播间 / 备注 / 房间号",
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
                     )
                 }
             }

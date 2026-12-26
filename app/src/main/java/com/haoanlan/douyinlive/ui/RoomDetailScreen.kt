@@ -1,5 +1,10 @@
 package com.haoanlan.douyinlive.ui
 
+import android.app.Activity
+import android.app.PictureInPictureParams
+import android.content.Context
+import android.content.pm.ActivityInfo
+import android.util.Rational
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,12 +41,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,9 +55,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
-import com.composables.icons.tabler.outline.R as TablerOutline
 import com.haoanlan.douyinlive.AppController
 import com.haoanlan.douyinlive.data.DanmuMessage
 import com.haoanlan.douyinlive.data.RecordHistoryEntry
@@ -61,6 +66,7 @@ import com.haoanlan.douyinlive.data.parseDanmuSse
 import com.haoanlan.douyinlive.net.Api
 import com.haoanlan.douyinlive.net.SseConnection
 import com.haoanlan.douyinlive.net.danmaSseUrl
+import com.composables.icons.tabler.outline.R as TablerOutline
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -79,21 +85,29 @@ import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.window.WindowDialog
 
 @Composable
-fun RoomDetailScreen(controller: AppController, roomId: String, onBack: () -> Unit) {
+fun RoomDetailScreen(
+    controller: AppController,
+    roomId: String,
+    onBack: () -> Unit,
+    onOpenSettings: (String) -> Unit,
+) {
     val colors = MiuixTheme.colorScheme
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val context = LocalContext.current
     val backIcon = MiuixIcons.Symbol.ChevronBackward.toImageVector()
     val room = controller.rooms.firstOrNull { it.id == roomId }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var confirmDelete by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
     var tab by remember { mutableIntStateOf(0) }
     var userPickedTab by remember { mutableStateOf(false) }
     var streamUrl by remember { mutableStateOf<String?>(null) }
     var streamLoading by remember { mutableStateOf(false) }
     var streamError by remember { mutableStateOf<String?>(null) }
     var reconnectTick by remember { mutableIntStateOf(0) }
+    var audioOnly by remember { mutableStateOf(false) }
+    var danmuOverlay by remember { mutableStateOf(true) }
+    var fullscreen by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
     LaunchedEffect(roomId) {
         val current = controller.rooms.firstOrNull { it.id == roomId }
@@ -121,7 +135,7 @@ fun RoomDetailScreen(controller: AppController, roomId: String, onBack: () -> Un
         }
     }
 
-    // 内嵌直播流：开播/录制中自动连，未开播清空
+    // 直播流地址
     LaunchedEffect(room?.living, room?.isRecording, reconnectTick) {
         val r = room
         if (r == null || (!r.living && !r.isRecording)) {
@@ -134,10 +148,45 @@ fun RoomDetailScreen(controller: AppController, roomId: String, onBack: () -> Un
         val url = controller.fetchLiveStreamUrl(r.id)
         streamLoading = false
         if (url == null) {
-            streamError = "无法获取直播流"
+            streamError = "拉流未就绪 · 点击重试"
             streamUrl = null
         } else {
             streamUrl = url
+        }
+    }
+
+    // 内嵌播放器（提到页面级，切全屏 / 小窗时不重建）
+    val exo = remember(streamUrl) {
+        if (streamUrl != null) {
+            ExoPlayer.Builder(context).build().apply {
+                setMediaItem(MediaItem.fromUri(streamUrl))
+                prepare()
+                playWhenReady = true
+            }
+        } else null
+    }
+    DisposableEffect(streamUrl) {
+        onDispose {
+            exo?.playWhenReady = false
+            exo?.release()
+        }
+    }
+    LaunchedEffect(audioOnly, exo) {
+        exo?.volume = if (audioOnly) 0f else 1f
+    }
+    LaunchedEffect(fullscreen) {
+        val act = context as? Activity
+        if (act != null) {
+            act.requestedOrientation = if (fullscreen) {
+                ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            (context as? Activity)?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
 
@@ -161,169 +210,208 @@ fun RoomDetailScreen(controller: AppController, roomId: String, onBack: () -> Un
         }
     }
 
+    fun enterPip() {
+        val act = context as? Activity ?: return
+        try {
+            act.enterPictureInPictureMode(
+                PictureInPictureParams.Builder()
+                    .setAspectRatio(Rational(16, 9))
+                    .build()
+            )
+        } catch (_: Exception) {
+        }
+    }
+
     Scaffold(
         containerColor = colors.surface,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(colors.surface)
-                    .statusBarsPadding()
-                    .padding(start = 8.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                GlassIconButton(onClick = onBack) {
-                    Image(
-                        imageVector = backIcon,
-                        contentDescription = "返回",
-                        colorFilter = ColorFilter.tint(colors.onSurface),
-                        modifier = Modifier.size(22.dp),
+            if (!fullscreen) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.surface)
+                        .statusBarsPadding()
+                        .padding(start = 8.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    GlassIconButton(onClick = onBack) {
+                        Image(
+                            imageVector = backIcon,
+                            contentDescription = "返回",
+                            colorFilter = ColorFilter.tint(colors.onSurface),
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = room?.ownerName ?: "直播间",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
-                }
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = room?.ownerName ?: "直播间",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                GlassIconButton(onClick = { showSettings = true }) {
-                    Image(
-                        painter = painterResource(TablerOutline.drawable.tabler_ic_settings_outline),
-                        contentDescription = "直播间设置",
-                        colorFilter = ColorFilter.tint(colors.onSurface),
-                        modifier = Modifier.size(22.dp),
-                    )
+                    GlassIconButton(onClick = { onOpenSettings(roomId) }) {
+                        Image(
+                            painter = painterResource(TablerOutline.drawable.tabler_ic_settings_outline),
+                            contentDescription = "直播间设置",
+                            colorFilter = ColorFilter.tint(colors.onSurface),
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                 }
             }
         },
     ) { paddingValues ->
-        Box(
+        if (room == null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = paddingValues.calculateTopPadding()),
+            ) {
+                Text(
+                    text = "直播间不存在或已删除",
+                    fontSize = 14.sp,
+                    color = colors.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(24.dp),
+                )
+            }
+            return@Scaffold
+        }
+
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = paddingValues.calculateTopPadding()),
         ) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                state = listState,
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (room == null) {
-                    item {
-                        Text(
-                            text = "直播间不存在或已删除",
-                            fontSize = 14.sp,
-                            color = colors.onSurfaceVariantSummary,
-                            modifier = Modifier.padding(vertical = 24.dp, horizontal = 4.dp),
-                        )
-                    }
+            // ---- 固定的播放区 ----
+            PlayerBox(
+                room = room,
+                now = now,
+                exo = exo,
+                streamUrl = streamUrl,
+                loading = streamLoading,
+                error = streamError,
+                audioOnly = audioOnly,
+                danmuOverlay = danmuOverlay,
+                danmus = controller.danmus,
+                fullscreen = fullscreen,
+                modifier = if (fullscreen) {
+                    Modifier.fillMaxSize()
                 } else {
-                    // ---- 16:9 视频框 ----
-                    item {
-                        VideoFrame(
-                            room = room,
-                            now = now,
-                            streamUrl = streamUrl,
-                            loading = streamLoading,
-                            error = streamError,
-                            onRetry = { reconnectTick++ },
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(16.dp))
+                },
+                onRetry = { reconnectTick++ },
+                onToggleAudioOnly = { audioOnly = !audioOnly },
+                onToggleDanmu = { danmuOverlay = !danmuOverlay },
+                onEnterPip = { enterPip() },
+                onToggleFullscreen = { fullscreen = !fullscreen },
+            )
+
+            if (!fullscreen) {
+                // ---- 操作行 ----
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    val busy = controller.busyRoomId == room.id
+                    MiuixButton(
+                        onClick = {
+                            if (busy) return@MiuixButton
+                            scope.launch {
+                                if (room.isRecording) controller.stopRecord(room.id)
+                                else controller.startRecord(room.id)
+                            }
+                        },
+                        enabled = !busy,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp),
+                        colors = if (room.isRecording) {
+                            ButtonDefaults.buttonColors(color = colors.error, contentColor = colors.onError)
+                        } else {
+                            ButtonDefaults.buttonColorsPrimary()
+                        },
+                        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    ) {
+                        Text(
+                            text = when {
+                                busy -> "处理中…"
+                                room.isRecording -> "停止录制"
+                                else -> "开始录制"
+                            },
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
                         )
                     }
-                    // ---- 两个操作按钮 ----
-                    item {
-                        val busy = controller.busyRoomId == room.id
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            MiuixButton(
-                                onClick = {
-                                    if (busy) return@MiuixButton
-                                    scope.launch {
-                                        if (room.isRecording) controller.stopRecord(room.id)
-                                        else controller.startRecord(room.id)
-                                    }
-                                },
-                                enabled = !busy,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp),
-                                colors = if (room.isRecording) {
-                                    ButtonDefaults.buttonColors(color = colors.error, contentColor = colors.onError)
-                                } else {
-                                    ButtonDefaults.buttonColorsPrimary()
-                                },
-                                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                            ) {
-                                Text(
-                                    text = when {
-                                        busy -> "处理中…"
-                                        room.isRecording -> "停止录制"
-                                        else -> "开始录制"
-                                    },
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                            if (room.living || room.isRecording) {
-                                MiuixButton(
-                                    onClick = { reconnectTick++ },
-                                    modifier = Modifier.height(48.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        color = colors.tertiaryContainer,
-                                        contentColor = colors.onTertiaryContainer,
-                                    ),
-                                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                                ) {
-                                    Text(text = "重连", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                }
-                            }
-                        }
-                    }
-                    if (controller.actionError != null) {
-                        item {
-                            Text(
-                                text = controller.actionError ?: "",
-                                fontSize = 12.sp,
-                                color = colors.error,
-                                modifier = Modifier.padding(horizontal = 4.dp),
-                            )
-                        }
-                    }
-                    // ---- 标签页 ----
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
+                    if (room.living || room.isRecording) {
+                        MiuixButton(
+                            onClick = { reconnectTick++ },
+                            modifier = Modifier.height(46.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                color = colors.tertiaryContainer,
+                                contentColor = colors.onTertiaryContainer,
+                            ),
+                            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                         ) {
-                            SubTab(label = "实时弹幕", selected = tab == 0) {
-                                tab = 0
-                                userPickedTab = true
-                            }
-                            Spacer(Modifier.width(20.dp))
-                            SubTab(label = "往期录播", selected = tab == 1) {
-                                tab = 1
-                                userPickedTab = true
-                            }
-                            Spacer(Modifier.weight(1f))
-                            if (tab == 0) {
-                                Text(
-                                    text = if (controller.danmuConnected) "● 已连接" else "连接中…",
-                                    fontSize = 11.sp,
-                                    color = if (controller.danmuConnected) colors.primary else colors.onSurfaceVariantSummary,
-                                )
-                            } else if (controller.history.isNotEmpty()) {
-                                Text(
-                                    text = "${controller.history.size} 个录像",
-                                    fontSize = 11.sp,
-                                    color = colors.onSurfaceVariantSummary,
-                                )
-                            }
+                            Text(text = "重连", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
-                    // ---- 弹幕 / 录播列表 ----
+                }
+                if (controller.actionError != null) {
+                    Text(
+                        text = controller.actionError ?: "",
+                        fontSize = 12.sp,
+                        color = colors.error,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
+                    )
+                }
+                // ---- 标签页 ----
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SubTab(label = "实时弹幕", selected = tab == 0) {
+                        tab = 0
+                        userPickedTab = true
+                    }
+                    Spacer(Modifier.width(20.dp))
+                    SubTab(label = "往期录播", selected = tab == 1) {
+                        tab = 1
+                        userPickedTab = true
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (tab == 0) {
+                        Text(
+                            text = if (controller.danmuConnected) "● 已连接" else "连接中…",
+                            fontSize = 11.sp,
+                            color = if (controller.danmuConnected) colors.primary else colors.onSurfaceVariantSummary,
+                        )
+                    } else if (controller.history.isNotEmpty()) {
+                        Text(
+                            text = "${controller.history.size} 个录像",
+                            fontSize = 11.sp,
+                            color = colors.onSurfaceVariantSummary,
+                        )
+                    }
+                }
+                // ---- 滚动区 ----
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    state = listState,
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     if (tab == 0) {
                         if (controller.danmus.isEmpty()) {
                             item {
@@ -335,9 +423,10 @@ fun RoomDetailScreen(controller: AppController, roomId: String, onBack: () -> Un
                                 )
                             }
                         } else {
-                            items(controller.danmus.take(60), key = { it.hashCode() + it.user.hashCode() * 31 + it.text.hashCode() }) { dm ->
-                                DanmuRow(dm)
-                            }
+                            items(
+                                controller.danmus.take(80),
+                                key = { it.hashCode() + it.user.hashCode() * 31 + it.text.hashCode() },
+                            ) { dm -> DanmuRow(dm) }
                         }
                     } else {
                         if (controller.historyLoading) {
@@ -367,65 +456,6 @@ fun RoomDetailScreen(controller: AppController, roomId: String, onBack: () -> Un
                         }
                     }
                 }
-            }
-        }
-    }
-
-    WindowDialog(
-        show = showSettings,
-        title = "直播间设置",
-        summary = room?.let { listOf(it.platformLabel, "房间 ${it.channelId}").joinToString(" · ") } ?: "",
-        onDismissRequest = { showSettings = false },
-        onDismissFinished = { showSettings = false },
-    ) {
-        val dismiss = LocalDismissState.current
-        val auto = controller.autoRecord
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            MiuixButton(
-                onClick = {
-                    if (auto == null || controller.detailBusy) return@MiuixButton
-                    scope.launch { controller.setAutoRecord(roomId, !auto) }
-                },
-                enabled = auto != null && !controller.detailBusy,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(
-                    color = colors.tertiaryContainer,
-                    contentColor = colors.onTertiaryContainer,
-                ),
-                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            ) {
-                Text(
-                    text = when (auto) {
-                        true -> "开播自动录制：已开启（点此关闭）"
-                        false -> "开播自动录制：已关闭（点此开启）"
-                        null -> "开播自动录制：读取中…"
-                    },
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-            MiuixButton(
-                onClick = {
-                    showSettings = false
-                    dismiss?.invoke()
-                    confirmDelete = true
-                },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(color = colors.errorContainer, contentColor = colors.onErrorContainer),
-                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            ) {
-                Text(text = "删除直播间", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            }
-            MiuixButton(
-                onClick = { showSettings = false; dismiss?.invoke() },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(
-                    color = colors.surfaceContainerHigh,
-                    contentColor = colors.onSurfaceContainer,
-                ),
-                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            ) {
-                Text(text = "关闭", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -470,105 +500,128 @@ fun RoomDetailScreen(controller: AppController, roomId: String, onBack: () -> Un
 }
 
 @Composable
-private fun VideoFrame(
+private fun PlayerBox(
     room: RecorderItem,
     now: Long,
+    exo: ExoPlayer?,
     streamUrl: String?,
     loading: Boolean,
     error: String?,
+    audioOnly: Boolean,
+    danmuOverlay: Boolean,
+    danmus: List<DanmuMessage>,
+    fullscreen: Boolean,
+    modifier: Modifier = Modifier,
     onRetry: () -> Unit,
+    onToggleAudioOnly: () -> Unit,
+    onToggleDanmu: () -> Unit,
+    onEnterPip: () -> Unit,
+    onToggleFullscreen: () -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
     val live = room.living || room.isRecording
-    val context = LocalContext.current
-
-    val exo = remember(streamUrl) {
-        if (streamUrl != null) {
-            ExoPlayer.Builder(context).build().apply {
-                setMediaItem(MediaItem.fromUri(streamUrl))
-                prepare()
-                playWhenReady = true
+    Box(modifier = modifier.background(Color(0xFF16171A))) {
+        // 未开播显示封面；开播/播放时用灰黑底
+        if (!live) {
+            val img = room.coverUrl ?: room.avatarUrl
+            if (img != null) {
+                AsyncImage(
+                    model = img,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Black.copy(alpha = 0.25f), Color.Black.copy(alpha = 0.6f))
+                            )
+                        ),
+                )
             }
-        } else null
-    }
-    DisposableEffect(streamUrl) {
-        onDispose {
-            exo?.playWhenReady = false
-            exo?.release()
         }
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .aspectRatio(16f / 9f)
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color.Black),
-    ) {
-        // 底：封面图（未连上直播流时显示）
-        val img = room.coverUrl ?: room.avatarUrl
-        if (img != null) {
-            AsyncImage(
-                model = img,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
-        }
-        // 内嵌播放器
-        if (exo != null) {
+        // 播放器
+        if (exo != null && !audioOnly) {
             AndroidView(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
-                        useController = true
+                        useController = false
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                         player = exo
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
             )
-        } else {
-            Box(
+        }
+        if (audioOnly && exo != null) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(text = "省流听播中…", fontSize = 13.sp, color = Color.White.copy(alpha = 0.7f))
+            }
+        }
+        // 弹幕浮层
+        if (danmuOverlay && live && controllerDanmusNonEmpty(danmus)) {
+            Column(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Black.copy(alpha = 0.1f), Color.Black.copy(alpha = 0.55f))
-                        )
-                    ),
-            )
+                    .align(Alignment.BottomStart)
+                    .padding(start = 12.dp, end = 90.dp, bottom = 46.dp),
+            ) {
+                danmus.take(3).reversed().forEach { dm ->
+                    Text(
+                        text = "${dm.user}：${dm.text}",
+                        fontSize = 12.sp,
+                        color = if (dm.isHighlight) Color(0xFFFFD54F) else Color.White.copy(alpha = 0.92f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
-        // 左上状态徽章
-        val badgeBg = when {
-            room.isRecording -> colors.primary
-            room.living -> colors.tertiaryContainer
-            else -> Color.Black.copy(alpha = 0.45f)
-        }
-        val badgeFg = when {
-            room.isRecording -> colors.onPrimary
-            room.living -> colors.onTertiaryContainer
-            else -> Color.White
-        }
-        Box(
+        // 左上状态
+        Row(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(10.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(badgeBg)
-                .padding(horizontal = 9.dp, vertical = 4.dp),
+                .clip(RoundedCornerShape(9.dp))
+                .background(Color.Black.copy(alpha = 0.5f))
+                .padding(horizontal = 9.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(
+                        when {
+                            room.isRecording -> Color(0xFFEF4444)
+                            live -> Color(0xFFF59E0B)
+                            else -> Color(0xFF9CA3AF)
+                        }
+                    ),
+            )
+            Spacer(Modifier.width(5.dp))
             Text(
-                text = room.statusLabel,
+                text = "${room.statusLabel} · ${if (room.isRecording) "录制中" else "未录"}",
                 fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = badgeFg,
+                fontWeight = FontWeight.Medium,
+                color = Color.White,
             )
         }
-        // 左下：录制时长 / 大小
+        // 右上 省流听播
+        if (live) {
+            OverlayPill(
+                text = "省流听播",
+                active = audioOnly,
+                onClick = onToggleAudioOnly,
+                modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
+            )
+        }
+        // 左下录制时长
         if (room.isRecording) {
-            Column(modifier = Modifier.align(Alignment.BottomStart).padding(12.dp)) {
+            Column(modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 44.dp)) {
                 Text(
                     text = room.elapsedText(now),
-                    fontSize = 18.sp,
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
                 )
@@ -580,32 +633,73 @@ private fun VideoFrame(
                 )
             }
         }
-        // 中间：加载 / 错误 / 未开播
-        when {
-            loading && exo == null -> {
+        // 底部控制条
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = room.platformLabel,
+                fontSize = 11.sp,
+                color = Color.White.copy(alpha = 0.85f),
+            )
+            Spacer(Modifier.weight(1f))
+            OverlayPill(
+                text = "弹幕",
+                active = danmuOverlay,
+                onClick = onToggleDanmu,
+            )
+            Spacer(Modifier.width(8.dp))
+            OverlayPill(
+                text = "小窗",
+                active = false,
+                onClick = onEnterPip,
+            )
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.White.copy(alpha = 0.18f))
+                    .clickable(onClick = onToggleFullscreen),
+                contentAlignment = Alignment.Center,
+            ) {
                 Text(
-                    text = "正在连接直播流…",
-                    fontSize = 13.sp,
+                    text = if (fullscreen) "⤢" else "⛶",
+                    fontSize = 15.sp,
                     color = Color.White,
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color.Black.copy(alpha = 0.45f))
-                        .padding(horizontal = 14.dp, vertical = 7.dp),
                 )
             }
+        }
+        // 中间状态
+        when {
             !live -> {
                 Box(
                     modifier = Modifier
                         .align(Alignment.Center)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color.Black.copy(alpha = 0.4f))
+                        .background(Color.Black.copy(alpha = 0.45f))
                         .padding(horizontal = 14.dp, vertical = 7.dp),
                 ) {
                     Text(text = "未开播", fontSize = 13.sp, color = Color.White)
                 }
             }
-            error != null && exo == null -> {
+            exo == null && loading -> {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                ) {
+                    Text(text = "正在连接直播流…", fontSize = 13.sp, color = Color.White)
+                }
+            }
+            exo == null && error != null -> {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
@@ -627,6 +721,32 @@ private fun VideoFrame(
                 }
             }
         }
+    }
+}
+
+private fun controllerDanmusNonEmpty(danmus: List<DanmuMessage>): Boolean = danmus.isNotEmpty()
+
+@Composable
+private fun OverlayPill(
+    text: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (active) colors.primary else Color.White.copy(alpha = 0.18f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+    ) {
+        Text(
+            text = text,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (active) colors.onPrimary else Color.White,
+        )
     }
 }
 

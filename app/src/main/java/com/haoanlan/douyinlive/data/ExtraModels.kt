@@ -26,10 +26,10 @@ data class QueueTaskItem(
     val isCompleted get() = status == "completed"
     val isError get() = status == "error" || status == "canceled"
     val isActive get() = isRunning || isPaused || isPending || isError
-    val canPause get() = actions.contains("pause") && isRunning
+    val canPause get() = isRunning
     val canResume get() = isPaused || isPending
-    val canKill get() = (actions.contains("kill") && isRunning) || isPaused || isPending
-    val canRestart get() = isError && actions.contains("restart")
+    val canKill get() = isRunning || isPaused || isPending
+    val canRestart get() = isError
 
     val effectiveProgress: Double
         get() = if (children.isNotEmpty()) {

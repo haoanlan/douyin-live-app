@@ -60,6 +60,10 @@ fun Api.removeTasks(ids: List<String>) {
 
 fun Api.removeTaskFile(taskId: String) { request("POST", "/task/$taskId/removeFile") }
 
+fun Api.putRecorder(id: String, body: JSONObject) {
+    request("PUT", "/recorder/$id", body = body)
+}
+
 fun Api.liveInfo(ids: List<String>): Map<String, JSONObject> {
     if (ids.isEmpty()) return emptyMap()
     val body = JSONObject().apply {

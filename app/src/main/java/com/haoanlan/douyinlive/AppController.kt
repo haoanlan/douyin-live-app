@@ -26,6 +26,7 @@ import com.haoanlan.douyinlive.net.createFileDownload
 import com.haoanlan.douyinlive.net.deleteFile
 import com.haoanlan.douyinlive.net.diskSpace
 import com.haoanlan.douyinlive.net.liveInfo
+import com.haoanlan.douyinlive.net.putRecorder
 import com.haoanlan.douyinlive.net.liveStreamUrl
 import com.haoanlan.douyinlive.net.fullUrl
 import com.haoanlan.douyinlive.net.listFiles
@@ -107,6 +108,57 @@ class AppController(private val app: Application) {
     // ---- 文本预览 ----
     var textPreviewTitle by mutableStateOf<String?>(null)
     var textPreviewBody by mutableStateOf("")
+
+    // ---- 直播间设置（网页标准配置） ----
+    var settingsConfig by mutableStateOf<JSONObject?>(null)
+    var settingsLoading by mutableStateOf(false)
+        private set
+    var settingsSaving by mutableStateOf(false)
+        private set
+    var settingsError by mutableStateOf<String?>(null)
+    var settingsSaved by mutableStateOf(false)
+        private set
+
+    suspend fun loadSettingsConfig(id: String) {
+        settingsLoading = true
+        settingsError = null
+        settingsSaved = false
+        settingsConfig = null
+        try {
+            settingsConfig = withContext(Dispatchers.IO) {
+                JSONObject(Api.getRecorderConfig(id).toString())
+            }
+        } catch (e: Exception) {
+            if (isAuthError(e)) logout() else settingsError = e.message ?: "加载设置失败"
+        } finally {
+            settingsLoading = false
+        }
+    }
+
+    suspend fun saveSettingsConfig(id: String, patch: JSONObject): Boolean {
+        settingsSaving = true
+        settingsError = null
+        try {
+            withContext(Dispatchers.IO) {
+                val current = JSONObject(Api.getRecorderConfig(id).toString())
+                val it = patch.keys()
+                while (it.hasNext()) {
+                    val k = it.next()
+                    current.put(k, patch.get(k))
+                }
+                Api.putRecorder(id, current)
+            }
+            settingsSaved = true
+            refreshRooms(false, silent = true)
+            loadSettingsConfig(id)
+            return true
+        } catch (e: Exception) {
+            if (isAuthError(e)) logout() else settingsError = e.message ?: "保存失败"
+            return false
+        } finally {
+            settingsSaving = false
+        }
+    }
 
     // ---- 实时弹幕 ----
     var danmus by mutableStateOf<List<DanmuMessage>>(emptyList())

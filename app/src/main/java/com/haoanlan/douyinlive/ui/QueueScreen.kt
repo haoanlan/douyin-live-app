@@ -1,6 +1,7 @@
 package com.haoanlan.douyinlive.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -18,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -25,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,6 +45,8 @@ import top.yukonga.miuix.kmp.theme.LocalDismissState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 
+private val QUEUE_TABS = listOf("全部", "进行中", "暂停中", "错误")
+
 @Composable
 fun QueueContent(
     controller: AppController,
@@ -49,6 +55,7 @@ fun QueueContent(
 ) {
     val colors = MiuixTheme.colorScheme
     val scope = rememberCoroutineScope()
+    var tab by remember { mutableIntStateOf(0) }
     var killTarget by remember { mutableStateOf<QueueTaskItem?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
 
@@ -60,13 +67,54 @@ fun QueueContent(
         }
     }
 
+    val all = controller.tasks
+    val runningList = all.filter { it.isRunning || it.isPending }
+    val pausedList = all.filter { it.isPaused }
+    val errorList = all.filter { it.isError }
+    val counts = listOf(all.size, runningList.size, pausedList.size, errorList.size)
+    val shown = when (tab) {
+        1 -> runningList
+        2 -> pausedList
+        3 -> errorList
+        else -> all
+    }
+
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         state = listState,
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                QUEUE_TABS.forEachIndexed { index, label ->
+                    QueueTab(
+                        label = label,
+                        count = counts[index],
+                        selected = tab == index,
+                        onClick = { tab = index },
+                    )
+                    if (index != QUEUE_TABS.lastIndex) Spacer(Modifier.width(18.dp))
+                }
+                Spacer(Modifier.weight(1f))
+                if (all.any { it.isCompleted || it.isError }) {
+                    MiuixButton(
+                        onClick = { confirmClear = true },
+                        colors = ButtonDefaults.buttonColors(
+                            color = colors.tertiaryContainer,
+                            contentColor = colors.onTertiaryContainer,
+                        ),
+                        minHeight = 32.dp,
+                        insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text(text = "清空已完成", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
         if (controller.tasksError != null) {
             item {
                 Text(
@@ -77,32 +125,7 @@ fun QueueContent(
                 )
             }
         }
-        if (controller.tasks.isNotEmpty()) {
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "共 ${controller.tasks.size} 个任务",
-                        fontSize = 12.sp,
-                        color = colors.onSurfaceVariantSummary,
-                        modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
-                    )
-                    if (controller.tasks.any { it.isCompleted || it.isError }) {
-                        MiuixButton(
-                            onClick = { confirmClear = true },
-                            colors = ButtonDefaults.buttonColors(
-                                color = colors.tertiaryContainer,
-                                contentColor = colors.onTertiaryContainer,
-                            ),
-                            minHeight = 32.dp,
-                            insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        ) {
-                            Text(text = "清空已完成", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            }
-        }
-        items(controller.tasks, key = { it.taskId }) { task ->
+        items(shown, key = { it.taskId }) { task ->
             TaskCard(
                 task = task,
                 busy = controller.busyTaskId == task.taskId,
@@ -112,11 +135,17 @@ fun QueueContent(
                 },
             )
         }
-        if (controller.tasks.isEmpty()) {
+        if (shown.isEmpty()) {
             item {
                 Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(18.dp)) {
                     Text(
-                        text = if (controller.tasksLoaded) "队列是空的" else "正在加载…",
+                        text = when {
+                            !controller.tasksLoaded -> "正在加载…"
+                            tab == 0 -> "队列是空的"
+                            tab == 1 -> "没有进行中的任务"
+                            tab == 2 -> "没有暂停中的任务"
+                            else -> "没有出错的任务"
+                        },
                         fontSize = 14.sp,
                         color = colors.onSurfaceVariantSummary,
                     )
@@ -127,8 +156,8 @@ fun QueueContent(
 
     WindowDialog(
         show = killTarget != null,
-        title = "中止任务",
-        summary = "确定中止「${killTarget?.name ?: ""}」吗？",
+        title = "终止任务",
+        summary = "确定终止「${killTarget?.name ?: ""}」吗？已生成的文件不会删除。",
         onDismissRequest = { killTarget = null },
         onDismissFinished = { killTarget = null },
     ) {
@@ -144,7 +173,7 @@ fun QueueContent(
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(color = colors.error, contentColor = colors.onError),
                 insideMargin = PaddingValues(vertical = 12.dp, horizontal = 16.dp),
-            ) { Text(text = "中止", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+            ) { Text(text = "终止", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
             MiuixButton(
                 onClick = { killTarget = null; dismiss?.invoke() },
                 modifier = Modifier.fillMaxWidth(),
@@ -157,7 +186,7 @@ fun QueueContent(
     WindowDialog(
         show = confirmClear,
         title = "清空已完成",
-        summary = "移除所有已完成和失败的任务记录，不影响已完成文件。",
+        summary = "移除所有已完成和失败的任务记录，不影响已生成的文件。",
         onDismissRequest = { confirmClear = false },
         onDismissFinished = { confirmClear = false },
     ) {
@@ -184,11 +213,78 @@ fun QueueContent(
 }
 
 @Composable
+private fun QueueTab(label: String, count: Int, selected: Boolean, onClick: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    Column(
+        modifier = Modifier.clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = label,
+                fontSize = 14.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) colors.onSurface else colors.onSurfaceVariantSummary,
+            )
+            if (count > 0) {
+                Spacer(Modifier.width(3.dp))
+                Text(
+                    text = "$count",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (selected) colors.primary else colors.onSurfaceVariantSummary,
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Box(
+            modifier = Modifier
+                .width(18.dp)
+                .height(2.dp)
+                .clip(RoundedCornerShape(1.dp))
+                .background(if (selected) colors.primary else Color.Transparent),
+        )
+    }
+}
+
+private fun taskTypeLabel(type: String): String = when {
+    type.contains("biliUpload", true) -> "上传"
+    type.contains("bili", true) -> "B站"
+    type.contains("danmu", true) || type.contains("danma", true) -> "弹幕"
+    type.contains("ffmpeg", true) -> "压制"
+    type.contains("download", true) -> "下载"
+    type.contains("file", true) -> "文件"
+    type.isEmpty() -> "任务"
+    else -> type
+}
+
+@Composable
 private fun TaskCard(task: QueueTaskItem, busy: Boolean, onAction: (String) -> Unit) {
     val colors = MiuixTheme.colorScheme
+    val stateColor = when {
+        task.isRunning -> colors.primary
+        task.isPaused -> Color(0xFFF59E0B)
+        task.isError -> colors.error
+        task.isCompleted -> colors.onSurfaceVariantSummary
+        else -> colors.onSurfaceVariantSummary
+    }
     Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(stateColor.copy(alpha = 0.14f))
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                ) {
+                    Text(
+                        text = taskTypeLabel(task.type),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = stateColor,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
                 Text(
                     text = task.name,
                     style = MiuixTheme.textStyles.title4,
@@ -198,24 +294,24 @@ private fun TaskCard(task: QueueTaskItem, busy: Boolean, onAction: (String) -> U
                     modifier = Modifier.weight(1f),
                 )
                 if (task.percentLabel.isNotEmpty()) {
-                    Spacer(Modifier.height(1.dp))
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         text = task.percentLabel,
                         fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (task.isError) colors.error else colors.primary,
+                        fontWeight = FontWeight.Bold,
+                        color = stateColor,
                     )
                 }
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                text = task.statusLabel,
+                text = if (task.isError && !task.error.isNullOrEmpty()) task.error ?: "" else task.statusLabel,
                 fontSize = 12.sp,
                 color = if (task.isError) colors.error else colors.onSurfaceVariantSummary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (task.isActive && !task.isError && !task.isCompleted) {
+            if (!task.isCompleted) {
                 Spacer(Modifier.height(10.dp))
                 Box(
                     modifier = Modifier
@@ -228,14 +324,14 @@ private fun TaskCard(task: QueueTaskItem, busy: Boolean, onAction: (String) -> U
                         modifier = Modifier
                             .fillMaxWidth((task.effectiveProgress / 100.0).toFloat().coerceIn(0f, 1f))
                             .height(4.dp)
-                            .background(if (task.isPaused) colors.onSurfaceVariantSummary else colors.primary),
+                            .background(stateColor),
                     )
                 }
             }
             val actions = buildList {
                 if (task.canPause) add("pause" to "暂停")
                 if (task.canResume) add("resume" to "继续")
-                if (task.canKill) add("kill" to "中止")
+                if (task.canKill) add("kill" to "终止")
                 if (task.canRestart) add("restart" to "重试")
             }
             if (actions.isNotEmpty()) {
@@ -246,12 +342,18 @@ private fun TaskCard(task: QueueTaskItem, busy: Boolean, onAction: (String) -> U
                             onClick = { if (!busy) onAction(key) },
                             enabled = !busy,
                             colors = if (key == "kill") {
-                                ButtonDefaults.buttonColors(color = colors.errorContainer, contentColor = colors.onErrorContainer)
+                                ButtonDefaults.buttonColors(
+                                    color = colors.errorContainer,
+                                    contentColor = colors.onErrorContainer,
+                                )
                             } else {
-                                ButtonDefaults.buttonColors(color = colors.tertiaryContainer, contentColor = colors.onTertiaryContainer)
+                                ButtonDefaults.buttonColors(
+                                    color = colors.tertiaryContainer,
+                                    contentColor = colors.onTertiaryContainer,
+                                )
                             },
                             minHeight = 32.dp,
-                            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            insideMargin = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                         ) {
                             Text(text = label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }

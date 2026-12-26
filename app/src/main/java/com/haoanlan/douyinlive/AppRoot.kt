@@ -30,6 +30,7 @@ import com.haoanlan.douyinlive.ui.HomeScreen
 import com.haoanlan.douyinlive.ui.LoginScreen
 import com.haoanlan.douyinlive.ui.PlayerScreen
 import com.haoanlan.douyinlive.ui.RoomDetailScreen
+import com.haoanlan.douyinlive.ui.RoomSettingsScreen
 import com.haoanlan.douyinlive.ui.TextPreviewScreen
 import com.haoanlan.douyinlive.ui.theme.lerpColors
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
@@ -114,7 +115,16 @@ fun AppRoot() {
                     current == "add" -> AddRoomScreen(controller, onBack = { route = "home" })
                     current.startsWith("detail:") -> {
                         val id = current.removePrefix("detail:")
-                        RoomDetailScreen(controller, roomId = id, onBack = { route = "home" })
+                        RoomDetailScreen(
+                            controller,
+                            roomId = id,
+                            onBack = { route = "home" },
+                            onOpenSettings = { rid -> route = "roomsettings:$rid" },
+                        )
+                    }
+                    current.startsWith("roomsettings:") -> {
+                        val id = current.removePrefix("roomsettings:")
+                        RoomSettingsScreen(controller, roomId = id, onBack = { route = "detail:$id" })
                     }
                     else -> HomeScreen(
                         controller = controller,
