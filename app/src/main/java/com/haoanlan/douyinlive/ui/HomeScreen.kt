@@ -1,5 +1,6 @@
 package com.haoanlan.douyinlive.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -42,7 +44,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -111,50 +118,13 @@ fun HomeScreen(
         GlassNavigationItem(icon = MiuixIcons.Symbol.Settings.toImageVector(), label = "我的"),
     )
 
+    val density = LocalDensity.current
+    val statusTopDp = with(density) { WindowInsets.statusBars.getTop(density).toDp() }
+    val headerHeight = statusTopDp + 68.dp
+
     Scaffold(
         containerColor = colors.surface,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(colors.surface)
-                    .statusBarsPadding()
-                    .padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = titles[currentTab],
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.onSurface,
-                )
-                Spacer(Modifier.weight(1f))
-                if (currentTab == 0) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MiuixButton(
-                            onClick = { scope.launch { controller.refreshRooms(true) } },
-                            colors = ButtonDefaults.buttonColors(
-                                color = colors.tertiaryContainer,
-                                contentColor = colors.onTertiaryContainer,
-                            ),
-                            minHeight = 36.dp,
-                            insideMargin = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                        ) {
-                            Text(text = "刷新", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        MiuixButton(
-                            onClick = { onAdd() },
-                            colors = ButtonDefaults.buttonColorsPrimary(),
-                            minHeight = 36.dp,
-                            insideMargin = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                        ) {
-                            Text(text = "添加", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            }
-        },
         bottomBar = {
             GlassNavigationBar(
                 items = navItems,
@@ -172,13 +142,12 @@ fun HomeScreen(
         val pagePadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
-            top = 12.dp,
+            top = headerHeight + 4.dp,
             bottom = paddingValues.calculateBottomPadding() + 16.dp,
         )
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = paddingValues.calculateTopPadding())
                 .layerBackdrop(backdrop),
         ) {
             HorizontalPager(
@@ -208,6 +177,57 @@ fun HomeScreen(
                         listState = listStates[2],
                         contentPadding = pagePadding,
                     )
+                }
+            }
+            // 顶部标题栏：渐变淡出叠在滚动内容之上
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            0f to colors.surface,
+                            0.58f to colors.surface,
+                            1f to colors.surface.copy(alpha = 0f),
+                        )
+                    )
+                    .statusBarsPadding()
+                    .padding(start = 20.dp, end = 16.dp, top = 6.dp, bottom = 26.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = titles[currentTab],
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    if (currentTab == 0) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            MiuixButton(
+                                onClick = { scope.launch { controller.refreshRooms(true) } },
+                                colors = ButtonDefaults.buttonColors(
+                                    color = colors.tertiaryContainer,
+                                    contentColor = colors.onTertiaryContainer,
+                                ),
+                                minHeight = 36.dp,
+                                insideMargin = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            ) {
+                                Text(text = "刷新", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            MiuixButton(
+                                onClick = { onAdd() },
+                                colors = ButtonDefaults.buttonColorsPrimary(),
+                                minHeight = 36.dp,
+                                insideMargin = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            ) {
+                                Text(text = "添加", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -247,102 +267,91 @@ private fun RoomsContent(
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             val heroBg: Brush = if (recording > 0) {
-                Brush.linearGradient(listOf(colors.primary, lerp(colors.primary, Color.Black, 0.34f)))
+                Brush.linearGradient(listOf(colors.primary, lerp(colors.primary, Color.Black, 0.36f)))
             } else {
-                Brush.linearGradient(listOf(colors.surfaceContainerHigh, colors.surfaceContainerHigh))
+                Brush.linearGradient(
+                    listOf(colors.primary.copy(alpha = 0.16f), colors.tertiaryContainer.copy(alpha = 0.5f))
+                )
             }
             val fg = if (recording > 0) Color.White else colors.onSurface
-            val subFg = fg.copy(alpha = 0.72f)
+            val subFg = fg.copy(alpha = 0.68f)
+            val accent = if (recording > 0) Color.White else colors.primary
             Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(heroBg)
                         .padding(horizontal = 18.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(if (recording > 0) Color(0xFF34D399) else subFg.copy(alpha = 0.45f)),
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = if (recording > 0) "正在录制" else "当前空闲",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = subFg,
-                                )
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            Row(verticalAlignment = Alignment.Bottom) {
-                                Text(
-                                    text = "$recording",
-                                    fontSize = 42.sp,
-                                    lineHeight = 44.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = fg,
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = "/ ${controller.rooms.size} 路",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = subFg,
-                                    modifier = Modifier.padding(bottom = 7.dp),
-                                )
-                            }
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (recording > 0) Color(0xFF34D399)
+                                        else colors.onSurfaceVariantSummary.copy(alpha = 0.45f)
+                                    ),
+                            )
+                            Spacer(Modifier.width(6.dp))
                             Text(
-                                text = "${activeTasks.size} 个任务",
-                                fontSize = 15.sp,
+                                text = if (recording > 0) "正在录制" else "当前空闲",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = subFg,
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(
+                                text = "$recording",
+                                fontSize = 44.sp,
+                                lineHeight = 46.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = fg,
                             )
+                            Spacer(Modifier.width(6.dp))
                             Text(
-                                text = if (activeTasks.isEmpty()) "队列空闲" else "运行 $runningTasks · 排队 $pendingTasks",
-                                fontSize = 11.sp,
-                                color = subFg,
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = disk?.let { String.format(Locale.US, "可用 %.1f GB", it.freeGb) } ?: "可用 —",
+                                text = "/ ${controller.rooms.size} 路",
                                 fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (diskLow) Color(0xFFFCA5A5) else fg,
-                            )
-                            Text(
-                                text = disk?.let { String.format(Locale.US, "共 %.0f GB · 已用 %.0f%%", it.totalGb, it.usedPercentage) } ?: "读取中…",
-                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
                                 color = subFg,
+                                modifier = Modifier.padding(bottom = 8.dp),
                             )
                         }
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(5.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(fg.copy(alpha = 0.22f)),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth((disk?.usedFraction ?: 0.0).toFloat().coerceIn(0f, 1f))
-                                .height(5.dp)
-                                .background(if (diskLow) Color(0xFFFCA5A5) else fg.copy(alpha = 0.85f)),
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = if (activeTasks.isEmpty()) "队列空闲"
+                            else "队列 ${activeTasks.size} · 运行 $runningTasks · 排队 $pendingTasks",
+                            fontSize = 12.sp,
+                            color = subFg,
+                            maxLines = 1,
                         )
                     }
-                    if (diskLow) {
-                        Spacer(Modifier.height(8.dp))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        DiskRing(
+                            fraction = (disk?.usedFraction ?: 0.0).toFloat(),
+                            color = if (diskLow) Color(0xFFEF4444) else accent,
+                            trackColor = accent.copy(alpha = 0.22f),
+                            centerText = disk?.let { "${it.usedPercentage.toInt()}%" } ?: "—",
+                            centerColor = fg,
+                            diameter = 58.dp,
+                        )
+                        Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "服务器可用空间不足 15 GB，请及时清理",
-                            fontSize = 11.sp,
-                            color = Color(0xFFFCA5A5),
+                            text = disk?.let { String.format(Locale.US, "可用 %.1f GB", it.freeGb) } ?: "可用 —",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (diskLow) Color(0xFFEF4444) else fg,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = disk?.let { String.format(Locale.US, "共 %.0f GB", it.totalGb) } ?: "",
+                            fontSize = 10.sp,
+                            color = subFg,
+                            maxLines = 1,
                         )
                     }
                 }
@@ -387,6 +396,48 @@ private fun RoomsContent(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DiskRing(
+    fraction: Float,
+    color: Color,
+    trackColor: Color,
+    centerText: String,
+    centerColor: Color,
+    diameter: Dp = 58.dp,
+) {
+    Box(modifier = Modifier.size(diameter), contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val strokeWidth = 6.dp.toPx()
+            val inset = strokeWidth / 2f
+            val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+            drawArc(
+                color = trackColor,
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+            )
+            drawArc(
+                color = color,
+                startAngle = -90f,
+                sweepAngle = 360f * fraction.coerceIn(0f, 1f),
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+            )
+        }
+        Text(
+            text = centerText,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = centerColor,
+        )
     }
 }
 
