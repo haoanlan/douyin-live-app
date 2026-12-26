@@ -16,6 +16,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -79,8 +84,8 @@ fun HomeScreen(
 ) {
     val backdrop = rememberLayerBackdrop()
     val pagerState = rememberPagerState(initialPage = initialTab, pageCount = { 4 })
+    val roomsState = rememberLazyGridState()
     val listStates = listOf(
-        rememberLazyListState(),
         rememberLazyListState(),
         rememberLazyListState(),
         rememberLazyListState(),
@@ -120,7 +125,7 @@ fun HomeScreen(
                 title = titles[currentTab],
                 largeTitle = titles[currentTab],
                 backdrop = backdrop,
-                isContentScrolled = listStates[currentTab].canScrollBackward,
+                isContentScrolled = if (currentTab == 0) roomsState.canScrollBackward else listStates[currentTab - 1].canScrollBackward,
                 scrollBehavior = scrollBehaviors[currentTab],
                 actions = {
                     if (currentTab == 0) {
@@ -178,26 +183,26 @@ fun HomeScreen(
                 when (page) {
                     0 -> RoomsContent(
                         controller = controller,
-                        listState = listStates[0],
+                        gridState = roomsState,
                         scrollBehavior = scrollBehaviors[0],
                         contentPadding = pagePadding,
                         onOpenRoom = onOpenRoom,
                     )
                     1 -> QueueContent(
                         controller = controller,
-                        listState = listStates[1],
+                        listState = listStates[0],
                         scrollBehavior = scrollBehaviors[1],
                         contentPadding = pagePadding,
                     )
                     2 -> FilesContent(
                         controller = controller,
-                        listState = listStates[2],
+                        listState = listStates[1],
                         scrollBehavior = scrollBehaviors[2],
                         contentPadding = pagePadding,
                     )
                     else -> MineContent(
                         controller = controller,
-                        listState = listStates[3],
+                        listState = listStates[2],
                         scrollBehavior = scrollBehaviors[3],
                         contentPadding = pagePadding,
                     )
@@ -210,7 +215,7 @@ fun HomeScreen(
 @Composable
 private fun RoomsContent(
     controller: AppController,
-    listState: androidx.compose.foundation.lazy.LazyListState,
+    gridState: androidx.compose.foundation.lazy.grid.LazyGridState,
     scrollBehavior: ScrollBehavior,
     contentPadding: PaddingValues,
     onOpenRoom: (String) -> Unit,
@@ -223,62 +228,173 @@ private fun RoomsContent(
         }
     }
     val scope = rememberCoroutineScope()
+    val colors = MiuixTheme.colorScheme
     val recording = controller.rooms.count { it.isRecording }
+    val activeTasks = controller.tasks.filter { it.isActive }
+    val runningTasks = controller.tasks.count { it.isRunning }
+    val pendingTasks = controller.tasks.count { it.isPending }
+    val disk = controller.diskSpace
+    val diskLow = disk != null && disk.freeGb < 15.0
 
-    LazyColumn(
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
         modifier = Modifier
             .fillMaxSize()
             .nestedScroll(scrollBehavior.nestedScrollConnection),
-        state = listState,
+        state = gridState,
         contentPadding = contentPadding,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
+                Column {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        // 录制中
+                        Column(modifier = Modifier.weight(1.15f)) {
+                            Text(
+                                text = "正在录制",
+                                fontSize = 11.sp,
+                                color = colors.onSurfaceVariantSummary,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                Text(
+                                    text = "$recording",
+                                    fontSize = 32.sp,
+                                    lineHeight = 34.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (recording > 0) colors.primary else colors.onSurface,
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "/ ${controller.rooms.size} 路",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.onSurfaceVariantSummary,
+                                    modifier = Modifier.padding(bottom = 5.dp),
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(46.dp)
+                                .background(colors.surfaceContainerHigh),
+                        )
+                        // 队列
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 14.dp),
+                        ) {
+                            Text(
+                                text = "队列",
+                                fontSize = 11.sp,
+                                color = colors.onSurfaceVariantSummary,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "${activeTasks.size}",
+                                fontSize = 22.sp,
+                                lineHeight = 26.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (activeTasks.isNotEmpty()) colors.primary else colors.onSurface,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = when {
+                                    activeTasks.isEmpty() -> "空闲"
+                                    else -> "运行 $runningTasks · 排队 $pendingTasks"
+                                },
+                                fontSize = 10.sp,
+                                color = colors.onSurfaceVariantSummary,
+                                maxLines = 1,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(46.dp)
+                                .background(colors.surfaceContainerHigh),
+                        )
+                        // 可用空间
+                        Column(
+                            modifier = Modifier
+                                .weight(1.25f)
+                                .padding(start = 14.dp),
+                        ) {
+                            Text(
+                                text = "可用空间",
+                                fontSize = 11.sp,
+                                color = colors.onSurfaceVariantSummary,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = disk?.let { String.format(Locale.US, "%.1fG", it.freeGb) } ?: "--",
+                                fontSize = 22.sp,
+                                lineHeight = 26.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (diskLow) colors.error else colors.onSurface,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(colors.surfaceContainerHigh),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth((disk?.usedFraction ?: 0.0).toFloat().coerceIn(0f, 1f))
+                                        .height(4.dp)
+                                        .background(if (diskLow) colors.error else colors.primary.copy(alpha = 0.7f)),
+                                )
+                            }
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = disk?.let { String.format(Locale.US, "共 %.0fG · 已用 %.0f%%", it.totalGb, it.usedPercentage) } ?: "读取中…",
+                                fontSize = 10.sp,
+                                color = colors.onSurfaceVariantSummary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    if (diskLow) {
+                        Text(
+                            text = "服务器可用空间不足 15 GB，请及时清理",
+                            fontSize = 11.sp,
+                            color = colors.error,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                        )
+                    }
+                }
+            }
+        }
         if (controller.listError != null) {
-            item {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 NoticeCard(text = controller.listError ?: "", onRetry = {
                     scope.launch { controller.refreshRooms(true) }
                 })
             }
         }
-        item {
-            val colors = MiuixTheme.colorScheme
-            val disk = controller.diskSpace
-            val activeQueue = controller.tasks.count { it.isActive }
-            val diskLow = disk != null && disk.freeGb < 15.0
-            Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    MetricCell(
-                        label = "录制中",
-                        value = "$recording / ${controller.rooms.size}",
-                        valueColor = if (recording > 0) colors.primary else colors.onSurface,
-                        modifier = Modifier.weight(1f),
-                    )
-                    MetricCell(
-                        label = "队列",
-                        value = "$activeQueue",
-                        valueColor = if (activeQueue > 0) colors.primary else colors.onSurface,
-                        modifier = Modifier.weight(1f),
-                    )
-                    MetricCell(
-                        label = "可用空间",
-                        value = disk?.let { String.format(Locale.US, "%.1fG", it.freeGb) } ?: "--",
-                        valueColor = if (diskLow) colors.error else colors.onSurface,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        }
         if (controller.actionError != null) {
-            item {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(
                     text = controller.actionError ?: "",
                     fontSize = 12.sp,
-                    color = MiuixTheme.colorScheme.error,
+                    color = colors.error,
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
             }
         }
-        items(controller.rooms, key = { it.id }) { room ->
+        gridItems(controller.rooms, key = { it.id }) { room ->
             RoomCard(
                 item = room,
                 now = now,
@@ -286,7 +402,7 @@ private fun RoomsContent(
             )
         }
         if (controller.rooms.isEmpty()) {
-            item {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     insideMargin = PaddingValues(18.dp),
@@ -295,7 +411,7 @@ private fun RoomsContent(
                         text = if (controller.roomsLoaded) "还没有直播间\n点右上角「添加」加入抖音直播间" else "正在加载…",
                         fontSize = 14.sp,
                         lineHeight = 21.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        color = colors.onSurfaceVariantSummary,
                     )
                 }
             }
@@ -361,25 +477,6 @@ fun RoomAvatar(item: RecorderItem, size: Dp) {
 }
 
 @Composable
-private fun MetricCell(label: String, value: String, valueColor: Color, modifier: Modifier = Modifier) {
-    Column(modifier = modifier) {
-        Text(
-            text = value,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold,
-            color = valueColor,
-            maxLines = 1,
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = label,
-            fontSize = 11.sp,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-    }
-}
-
-@Composable
 private fun RoomCard(
     item: RecorderItem,
     now: Long,
@@ -396,7 +493,7 @@ private fun RoomCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
+                    .aspectRatio(16f / 10f)
                     .background(colors.surfaceContainerHigh),
             ) {
                 val img = item.coverUrl ?: item.avatarUrl
@@ -410,7 +507,7 @@ private fun RoomCard(
                 } else {
                     Text(
                         text = item.ownerName.take(1).ifEmpty { "抖" },
-                        fontSize = 44.sp,
+                        fontSize = 36.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.onSurfaceVariantSummary,
                         modifier = Modifier.align(Alignment.Center),
@@ -421,24 +518,23 @@ private fun RoomCard(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.62f))
+                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.66f))
                             )
                         ),
                 )
-                // 左上：状态
                 val badgeText = when {
                     item.isRecording -> "录制中"
                     item.living -> "直播中"
                     item.tempStopIntervalCheck -> "已停录"
-                    item.disableAutoCheck -> "已暂停监听"
+                    item.disableAutoCheck -> "已停听"
                     else -> "监听中"
                 }
-                val badgeColor = when {
+                val badgeBg = when {
                     item.isRecording -> colors.primary
                     item.living -> colors.tertiaryContainer
                     else -> Color.Black.copy(alpha = 0.45f)
                 }
-                val badgeTextColor = when {
+                val badgeFg = when {
                     item.isRecording -> colors.onPrimary
                     item.living -> colors.onTertiaryContainer
                     else -> Color.White
@@ -446,83 +542,59 @@ private fun RoomCard(
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(10.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(badgeColor)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .padding(8.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(badgeBg)
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
                 ) {
                     Text(
                         text = badgeText,
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = badgeTextColor,
-                    )
-                }
-                // 左下：时间 / 大小
-                val bottomText = if (item.isRecording) item.elapsedText(now) else item.metaSummary
-                Text(
-                    text = bottomText,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = 12.dp, end = 120.dp, bottom = 10.dp),
-                )
-                // 右下：录制线路
-                val line = when {
-                    !item.usedStream.isNullOrEmpty() -> item.usedStream
-                    item.isRecording -> "原画"
-                    else -> "自动"
-                }
-                Text(
-                    text = "线路 $line",
-                    fontSize = 11.sp,
-                    color = Color.White.copy(alpha = 0.88f),
-                    maxLines = 1,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 12.dp, bottom = 11.dp),
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RoomAvatar(item = item, size = 34.dp)
-                Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = item.ownerName,
-                        style = MiuixTheme.textStyles.title4,
-                        color = colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(1.dp))
-                    Text(
-                        text = listOfNotNull(
-                            item.platformLabel,
-                            item.roomTitle.takeIf { it.isNotEmpty() } ?: "房间号 ${item.channelId}",
-                        ).joinToString(" · "),
-                        fontSize = 11.sp,
-                        color = colors.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        color = badgeFg,
                     )
                 }
                 if (item.isRecording) {
                     Text(
                         text = item.elapsedText(now),
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = colors.primary,
+                        color = Color.White,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 8.dp, bottom = 7.dp),
                     )
                 }
+            }
+            Column(modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp)) {
+                Text(
+                    text = item.ownerName,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                val line = when {
+                    !item.usedStream.isNullOrEmpty() -> item.usedStream
+                    item.isRecording -> "原画"
+                    else -> "自动"
+                }
+                val sub = when {
+                    item.isRecording && item.metaSummary.isNotEmpty() -> "线路 $line · ${item.metaSummary}"
+                    item.isRecording -> "线路 $line"
+                    item.living -> "线路 $line · 开播中"
+                    else -> "$line · ${item.state}"
+                }
+                Text(
+                    text = sub,
+                    fontSize = 10.sp,
+                    color = colors.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
