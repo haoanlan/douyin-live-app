@@ -153,8 +153,8 @@ fun HomeScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(colors.surface)
-                    .layerBackdrop(backdrop),
+                    .layerBackdrop(backdrop)
+                    .background(colors.surface),
             ) {
             HorizontalPager(
                 state = pagerState,
@@ -213,7 +213,7 @@ fun HomeScreen(
                     )
                     Spacer(Modifier.weight(1f))
                     if (currentTab == 0) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             GlassIconButton(
                                 onClick = { scope.launch { controller.refreshRooms(true) } },
                                 backdrop = backdrop,
@@ -291,10 +291,11 @@ private fun RoomsContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(heroBg)
-                        .padding(horizontal = 18.dp, vertical = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.Top,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    // 左：正在录制
+                    Column(modifier = Modifier.weight(1.1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
@@ -308,71 +309,110 @@ private fun RoomsContent(
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 text = if (recording > 0) "正在录制" else "当前空闲",
-                                fontSize = 12.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = subFg,
+                                maxLines = 1,
                             )
                         }
                         Spacer(Modifier.height(8.dp))
                         Row(verticalAlignment = Alignment.Bottom) {
                             Text(
                                 text = "$recording",
-                                fontSize = 46.sp,
-                                lineHeight = 48.sp,
+                                fontSize = 40.sp,
+                                lineHeight = 42.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = fg,
                             )
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(4.dp))
                             Text(
                                 text = "/ ${controller.rooms.size} 路",
-                                fontSize = 15.sp,
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = subFg,
-                                modifier = Modifier.padding(bottom = 8.dp),
+                                modifier = Modifier.padding(bottom = 6.dp),
                             )
                         }
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = if (activeTasks.isEmpty()) "队列空闲"
-                            else "队列 ${activeTasks.size} · 运行 $runningTasks · 排队 $pendingTasks",
-                            fontSize = 12.sp,
-                            color = subFg,
-                            maxLines = 1,
-                            letterSpacing = 0.2.sp,
-                        )
                     }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    // 中：队列
+                    Column(modifier = Modifier.weight(0.95f)) {
                         Text(
-                            text = "服务器空间",
+                            text = "队列任务",
                             fontSize = 11.sp,
                             color = subFg,
                             maxLines = 1,
-                            modifier = Modifier.padding(bottom = 6.dp),
                         )
-                        DiskRing(
-                            fraction = (disk?.usedFraction ?: 0.0).toFloat(),
-                            color = if (diskLow) Color(0xFFEF4444) else accent,
-                            trackColor = accent.copy(alpha = 0.22f),
-                            centerText = disk?.let { "${it.usedPercentage.toInt()}%" } ?: "—",
-                            centerColor = fg,
-                            diameter = 58.dp,
-                        )
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(
+                                text = "${activeTasks.size}",
+                                fontSize = 24.sp,
+                                lineHeight = 28.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (activeTasks.isNotEmpty()) accent else fg,
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "个",
+                                fontSize = 12.sp,
+                                color = subFg,
+                                modifier = Modifier.padding(bottom = 4.dp),
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
                         Text(
-                            text = disk?.let { String.format(Locale.US, "可用 %.1f GB", it.freeGb) } ?: "可用 —",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (diskLow) Color(0xFFEF4444) else fg,
-                            maxLines = 1,
-                        )
-                        Text(
-                            text = disk?.let { String.format(Locale.US, "共 %.0f GB", it.totalGb) } ?: "",
+                            text = if (activeTasks.isEmpty()) "空闲中"
+                            else "运行 $runningTasks · 排队 $pendingTasks",
                             fontSize = 10.sp,
                             color = subFg,
                             maxLines = 1,
                         )
                     }
+                    // 右：存储空间
+                    Column(modifier = Modifier.weight(1.15f)) {
+                        Text(
+                            text = "可用空间",
+                            fontSize = 11.sp,
+                            color = subFg,
+                            maxLines = 1,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            DiskRing(
+                                fraction = (disk?.usedFraction ?: 0.0).toFloat(),
+                                color = if (diskLow) Color(0xFFEF4444) else accent,
+                                trackColor = accent.copy(alpha = 0.22f),
+                                centerText = disk?.let { "${it.usedPercentage.toInt()}%" } ?: "—",
+                                centerColor = fg,
+                                diameter = 44.dp,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = disk?.let { String.format(Locale.US, "%.1f GB", it.freeGb) } ?: "—",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (diskLow) Color(0xFFEF4444) else fg,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    text = disk?.let { String.format(Locale.US, "共 %.0f GB", it.totalGb) } ?: "",
+                                    fontSize = 10.sp,
+                                    color = subFg,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
                 }
+            }
+            if (diskLow) {
+                Text(
+                    text = "服务器可用空间不足 15 GB，请及时清理",
+                    fontSize = 11.sp,
+                    color = Color(0xFFEF4444),
+                    modifier = Modifier.padding(start = 4.dp, top = 6.dp),
+                )
             }
         }
         if (controller.listError != null) {
@@ -452,7 +492,7 @@ private fun DiskRing(
         }
         Text(
             text = centerText,
-            fontSize = 12.sp,
+            fontSize = if (diameter < 50.dp) 10.sp else 12.sp,
             fontWeight = FontWeight.Bold,
             color = centerColor,
         )
