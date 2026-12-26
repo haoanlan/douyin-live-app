@@ -1,6 +1,7 @@
 package com.haoanlan.douyinlive.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.layout.aspectRatio
@@ -50,6 +52,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,6 +73,7 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
@@ -145,11 +149,13 @@ fun HomeScreen(
             top = headerHeight + 4.dp,
             bottom = paddingValues.calculateBottomPadding() + 16.dp,
         )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .layerBackdrop(backdrop),
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(colors.surface)
+                    .layerBackdrop(backdrop),
+            ) {
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
@@ -179,6 +185,7 @@ fun HomeScreen(
                     )
                 }
             }
+            }
             // 顶部标题栏：渐变淡出叠在滚动内容之上
             Column(
                 modifier = Modifier
@@ -206,25 +213,28 @@ fun HomeScreen(
                     )
                     Spacer(Modifier.weight(1f))
                     if (currentTab == 0) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            MiuixButton(
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            GlassIconButton(
                                 onClick = { scope.launch { controller.refreshRooms(true) } },
-                                colors = ButtonDefaults.buttonColors(
-                                    color = colors.tertiaryContainer,
-                                    contentColor = colors.onTertiaryContainer,
-                                ),
-                                minHeight = 36.dp,
-                                insideMargin = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                backdrop = backdrop,
                             ) {
-                                Text(text = "刷新", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Image(
+                                    painter = painterResource(TablerOutline.drawable.tabler_ic_refresh_outline),
+                                    contentDescription = "刷新",
+                                    colorFilter = ColorFilter.tint(colors.onSurface),
+                                    modifier = Modifier.size(22.dp),
+                                )
                             }
-                            MiuixButton(
+                            GlassIconButton(
                                 onClick = { onAdd() },
-                                colors = ButtonDefaults.buttonColorsPrimary(),
-                                minHeight = 36.dp,
-                                insideMargin = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                backdrop = backdrop,
                             ) {
-                                Text(text = "添加", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Image(
+                                    painter = painterResource(TablerOutline.drawable.tabler_ic_plus_outline),
+                                    contentDescription = "添加",
+                                    colorFilter = ColorFilter.tint(colors.onSurface),
+                                    modifier = Modifier.size(22.dp),
+                                )
                             }
                         }
                     }
@@ -303,12 +313,12 @@ private fun RoomsContent(
                                 color = subFg,
                             )
                         }
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(8.dp))
                         Row(verticalAlignment = Alignment.Bottom) {
                             Text(
                                 text = "$recording",
-                                fontSize = 44.sp,
-                                lineHeight = 46.sp,
+                                fontSize = 46.sp,
+                                lineHeight = 48.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = fg,
                             )
@@ -328,9 +338,17 @@ private fun RoomsContent(
                             fontSize = 12.sp,
                             color = subFg,
                             maxLines = 1,
+                            letterSpacing = 0.2.sp,
                         )
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "服务器空间",
+                            fontSize = 11.sp,
+                            color = subFg,
+                            maxLines = 1,
+                            modifier = Modifier.padding(bottom = 6.dp),
+                        )
                         DiskRing(
                             fraction = (disk?.usedFraction ?: 0.0).toFloat(),
                             color = if (diskLow) Color(0xFFEF4444) else accent,
@@ -604,11 +622,19 @@ private fun RoomCard(
                     item.isRecording -> "原画"
                     else -> "自动"
                 }
+                val stateLabel = when {
+                    item.isRecording -> "录制中"
+                    item.tempStopIntervalCheck -> "暂歇检查"
+                    item.disableAutoCheck -> "已停听"
+                    item.living -> "开播中"
+                    item.state == "idle" -> "空闲"
+                    item.state == "stopping-record" -> "收尾中"
+                    else -> item.state
+                }
                 val sub = when {
                     item.isRecording && item.metaSummary.isNotEmpty() -> "线路 $line · ${item.metaSummary}"
                     item.isRecording -> "线路 $line"
-                    item.living -> "线路 $line · 开播中"
-                    else -> "$line · ${item.state}"
+                    else -> "$line · $stateLabel"
                 }
                 Text(
                     text = sub,
