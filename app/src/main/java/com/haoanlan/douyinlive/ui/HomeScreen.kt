@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -71,6 +72,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
@@ -104,6 +106,8 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val currentTab = pagerState.currentPage
     val titles = listOf("抖音录播", "队列", "文件", "我的")
+    var searching by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
 
     LaunchedEffect(pagerState.currentPage) { onTabSelected(pagerState.currentPage) }
 
@@ -124,7 +128,7 @@ fun HomeScreen(
 
     val density = LocalDensity.current
     val statusTopDp = with(density) { WindowInsets.statusBars.getTop(density).toDp() }
-    val headerHeight = statusTopDp + 68.dp
+    val headerHeight = statusTopDp + if (currentTab == 0 && searching) 142.dp else 68.dp
 
     Scaffold(
         containerColor = colors.surface,
@@ -166,6 +170,7 @@ fun HomeScreen(
                         controller = controller,
                         gridState = roomsState,
                         contentPadding = pagePadding,
+                        query = searchQuery,
                         onOpenRoom = onOpenRoom,
                     )
                     1 -> QueueContent(
@@ -215,6 +220,22 @@ fun HomeScreen(
                     if (currentTab == 0) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             GlassIconButton(
+                                onClick = {
+                                    searching = !searching
+                                    if (!searching) searchQuery = ""
+                                },
+                                backdrop = backdrop,
+                            ) {
+                                Image(
+                                    painter = painterResource(TablerOutline.drawable.tabler_ic_search_outline),
+                                    contentDescription = "搜索",
+                                    colorFilter = ColorFilter.tint(
+                                        if (searching) colors.primary else colors.onSurface
+                                    ),
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                            GlassIconButton(
                                 onClick = { scope.launch { controller.refreshRooms(true) } },
                                 backdrop = backdrop,
                             ) {
@@ -239,6 +260,16 @@ fun HomeScreen(
                         }
                     }
                 }
+                if (currentTab == 0 && searching) {
+                    Spacer(Modifier.height(4.dp))
+                    TextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        singleLine = true,
+                        label = "搜索直播间 / 备注 / 房间号",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
     }
@@ -249,6 +280,7 @@ private fun RoomsContent(
     controller: AppController,
     gridState: androidx.compose.foundation.lazy.grid.LazyGridState,
     contentPadding: PaddingValues,
+    query: String,
     onOpenRoom: (String) -> Unit,
 ) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -260,6 +292,13 @@ private fun RoomsContent(
     }
     val scope = rememberCoroutineScope()
     val colors = MiuixTheme.colorScheme
+    val q = query.trim()
+    val shownRooms = if (q.isEmpty()) controller.rooms else controller.rooms.filter { r ->
+        r.ownerName.contains(q, ignoreCase = true) ||
+            r.roomTitle.contains(q, ignoreCase = true) ||
+            r.channelId.contains(q, ignoreCase = true) ||
+            r.providerId.contains(q, ignoreCase = true)
+    }
     val recording = controller.rooms.count { it.isRecording }
     val activeTasks = controller.tasks.filter { it.isActive }
     val runningTasks = controller.tasks.count { it.isRunning }
@@ -432,21 +471,25 @@ private fun RoomsContent(
                 )
             }
         }
-        gridItems(controller.rooms, key = { it.id }) { room ->
+        gridItems(shownRooms, key = { it.id }) { room ->
             RoomCard(
                 item = room,
                 now = now,
                 onClick = { onOpenRoom(room.id) },
             )
         }
-        if (controller.rooms.isEmpty()) {
+        if (shownRooms.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     insideMargin = PaddingValues(18.dp),
                 ) {
                     Text(
-                        text = if (controller.roomsLoaded) "还没有直播间\n点右上角「添加」加入抖音直播间" else "正在加载…",
+                        text = when {
+                            q.isNotEmpty() -> "没有匹配「$q」的直播间"
+                            controller.roomsLoaded -> "还没有直播间\n点右上角「添加」加入抖音直播间"
+                            else -> "正在加载…"
+                        },
                         fontSize = 14.sp,
                         lineHeight = 21.sp,
                         color = colors.onSurfaceVariantSummary,
