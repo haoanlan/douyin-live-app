@@ -77,7 +77,7 @@ fun HomeScreen(
     val pagerState = rememberPagerState(initialPage = initialTab, pageCount = { 2 })
     val roomListState = rememberLazyListState()
     val mineListState = rememberLazyListState()
-    val scrollBehaviors = remember { listOf(MiuixScrollBehavior(), MiuixScrollBehavior()) }
+    val scrollBehaviors = listOf(MiuixScrollBehavior(), MiuixScrollBehavior())
     val scope = rememberCoroutineScope()
     val currentTab = pagerState.currentPage
     val titles = listOf("抖音录播", "我的")
