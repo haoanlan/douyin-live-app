@@ -157,9 +157,10 @@ fun RoomDetailScreen(
 
     // 内嵌播放器（提到页面级，切全屏 / 小窗时不重建）
     val exo = remember(streamUrl) {
-        if (streamUrl != null) {
+        val url = streamUrl
+        if (url != null) {
             ExoPlayer.Builder(context).build().apply {
-                setMediaItem(MediaItem.fromUri(streamUrl))
+                setMediaItem(MediaItem.fromUri(url))
                 prepare()
                 playWhenReady = true
             }
