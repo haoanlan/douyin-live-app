@@ -76,9 +76,11 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button as MiuixButton
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
@@ -248,17 +250,6 @@ fun HomeScreen(
                                 )
                             }
                             GlassIconButton(
-                                onClick = { scope.launch { controller.refreshRooms(true) } },
-                                backdrop = backdrop,
-                            ) {
-                                Image(
-                                    painter = painterResource(TablerOutline.drawable.tabler_ic_refresh_outline),
-                                    contentDescription = "刷新",
-                                    colorFilter = ColorFilter.tint(colors.onSurface),
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-                            GlassIconButton(
                                 onClick = { onAdd() },
                                 backdrop = backdrop,
                             ) {
@@ -330,6 +321,13 @@ private fun RoomsContent(
     val disk = controller.diskSpace
     val diskLow = disk != null && disk.freeGb < 15.0
 
+    val ptrState = rememberPullToRefreshState()
+    PullToRefresh(
+        isRefreshing = controller.refreshing,
+        onRefresh = { scope.launch { controller.refreshRooms(true) } },
+        pullToRefreshState = ptrState,
+        modifier = Modifier.fillMaxSize(),
+    ) {
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
         modifier = Modifier.fillMaxSize(),
@@ -521,6 +519,7 @@ private fun RoomsContent(
                 }
             }
         }
+    }
     }
 }
 
