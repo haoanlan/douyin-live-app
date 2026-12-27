@@ -144,6 +144,14 @@ fun Api.applyVideoId(videoPath: String): String? {
     return base() + "/common/video/" + URLEncoder.encode(id, "UTF-8")
 }
 
+/** 服务端按记录 id 定位录像文件：返回 (实际文件路径, 可下载的 fileId) */
+fun Api.recordHistoryFileInfo(id: Long): Pair<String?, String?> {
+    val info = request("GET", "/record-history/file/$id") as? JSONObject ?: return null to null
+    val path = info.optString("videoFilePath", "").trim().ifEmpty { null }
+    val fid = info.optString("videoFileId", "").trim().ifEmpty { null }
+    return path to fid
+}
+
 fun Api.recordHistoryFileUrl(id: Long): String? {
     val info = request("GET", "/record-history/file/$id") as? JSONObject ?: return null
     val fid = info.optString("videoFileId", "")

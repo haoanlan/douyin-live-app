@@ -1,8 +1,10 @@
 package com.haoanlan.douyinlive.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -35,11 +36,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
 import com.haoanlan.douyinlive.AppController
+import com.composables.icons.tabler.outline.R as TablerOutline
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.Button as MiuixButton
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -56,31 +64,51 @@ import top.yukonga.miuix.kmp.theme.LocalDismissState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 
-private val RECORDER_TYPES = listOf("auto" to "自动", "ffmpeg" to "ffmpeg 优先", "mesio" to "mesio 优先", "bililive" to "录播姬引擎优先")
-private val VIDEO_FORMATS = listOf("auto" to "自动", "ts" to "TS", "mkv" to "MKV", "flv" to "FLV", "mp4" to "MP4")
+private val RECORDER_TYPES = listOf(
+    "auto" to "自动",
+    "ffmpeg" to "ffmpeg",
+    "mesio" to "mesio",
+    "bililive" to "录播姬",
+)
+private val VIDEO_FORMATS = listOf(
+    "auto" to "自动", "ts" to "TS", "mkv" to "MKV", "flv" to "FLV", "mp4" to "MP4",
+)
 private val QUALITIES = listOf(
     "origin" to "原画", "real_origin" to "真原画", "uhd" to "蓝光", "hd" to "超清",
     "sd" to "高清", "ld" to "标清", "ao" to "音频流",
 )
 private val STREAM_FORMATS = listOf(
-    "auto" to "自动", "flv" to "优先 flv", "hls" to "优先 hls",
-    "flv_only" to "强制 flv", "hls_only" to "强制 hls",
+    "auto" to "自动", "flv" to "flv", "hls" to "hls",
+    "flv_only" to "仅 flv", "hls_only" to "仅 hls",
 )
 
 private fun labelOf(options: List<Pair<String, String>>, value: String): String =
     options.firstOrNull { it.first == value }?.second ?: value
 
+private fun segmentLabel(value: String): String =
+    if (value == "0" || value.isBlank()) "不分段" else "$value 分钟"
+
+private val TIME_RE = Regex("""^([01]?\d|2[0-3]):[0-5]\d$""")
+
 @Composable
-fun RoomSettingsScreen(controller: AppController, roomId: String, onBack: () -> Unit) {
+fun RoomSettingsScreen(
+    controller: AppController,
+    roomId: String,
+    onBack: () -> Unit,
+    onDeleted: () -> Unit = onBack,
+) {
     val colors = MiuixTheme.colorScheme
     val scope = rememberCoroutineScope()
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val backIcon = MiuixIcons.Symbol.ChevronBackward.toImageVector()
     val room = controller.rooms.firstOrNull { it.id == roomId }
 
     var loaded by remember { mutableStateOf(false) }
     var remarks by remember { mutableStateOf("") }
+    var remarksSaved by remember { mutableStateOf("") }
     var autoRecord by remember { mutableStateOf(true) }
+    var onlyAudio by remember { mutableStateOf(false) }
+    var notify by remember { mutableStateOf(true) }
     var sendToWebhook by remember { mutableStateOf(false) }
     var recorderType by remember { mutableStateOf("auto") }
     var videoFormat by remember { mutableStateOf("auto") }
@@ -92,36 +120,77 @@ fun RoomSettingsScreen(controller: AppController, roomId: String, onBack: () -> 
     var timeWindowEnabled by remember { mutableStateOf(false) }
     var timeStart by remember { mutableStateOf("00:00") }
     var timeEnd by remember { mutableStateOf("23:59") }
+    var pending by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
-    LaunchedEffect(roomId) { controller.loadSettingsConfig(roomId) }
+    fun toast(msg: String) {
+        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    LaunchedEffect(roomId) {
+        loaded = false
+        controller.loadSettingsConfig(roomId)
+    }
     LaunchedEffect(controller.settingsError) {
         val err = controller.settingsError
         if (err != null) {
-            android.widget.Toast.makeText(context, err, android.widget.Toast.LENGTH_SHORT).show()
+            toast(err)
             controller.settingsError = null
         }
     }
     LaunchedEffect(controller.settingsConfig) {
         val c = controller.settingsConfig ?: return@LaunchedEffect
-        if (!loaded) {
-            remarks = c.optString("remarks", "")
-            autoRecord = !c.optBoolean("disableAutoCheck", false)
-            sendToWebhook = c.optBoolean("sendToWebhook", false)
-            recorderType = c.optString("recorderType", "auto").ifEmpty { "auto" }
-            videoFormat = c.optString("videoFormat", "auto").ifEmpty { "auto" }
-            segment = c.optString("segment", "30").ifEmpty { "30" }
-            convert2Mp4 = c.optBoolean("convert2Mp4", false)
-            quality = c.optString("quality", "origin").ifEmpty { "origin" }
-            formatName = c.optString("formatName", "auto").ifEmpty { "auto" }
-            val ht = c.optJSONArray("handleTime")
-            if (ht != null && ht.length() >= 2) {
-                val a = if (ht.isNull(0)) "" else ht.optString(0, "")
-                val b = if (ht.isNull(1)) "" else ht.optString(1, "")
-                timeWindowEnabled = a.isNotEmpty() || b.isNotEmpty()
-                if (a.isNotEmpty()) timeStart = a
-                if (b.isNotEmpty()) timeEnd = b
+        if (loaded) return@LaunchedEffect
+        remarks = c.optString("remarks", "")
+        remarksSaved = remarks
+        autoRecord = !c.optBoolean("disableAutoCheck", false)
+        onlyAudio = c.optBoolean("onlyAudio", false)
+        notify = c.optBoolean("liveStartNotification", true)
+        sendToWebhook = c.optBoolean("sendToWebhook", false)
+        recorderType = c.optString("recorderType", "auto").ifEmpty { "auto" }
+        videoFormat = c.optString("videoFormat", "auto").ifEmpty { "auto" }
+        segment = c.optString("segment", "30").ifEmpty { "30" }
+        convert2Mp4 = c.optBoolean("convert2Mp4", false)
+        quality = c.optString("quality", "origin").ifEmpty { "origin" }
+        formatName = c.optString("formatName", "auto").ifEmpty { "auto" }
+        val ht = c.optJSONArray("handleTime")
+        if (ht != null && ht.length() >= 2) {
+            val a = if (ht.isNull(0)) "" else ht.optString(0, "")
+            val b = if (ht.isNull(1)) "" else ht.optString(1, "")
+            timeWindowEnabled = a.isNotEmpty() || b.isNotEmpty()
+            if (a.isNotEmpty()) timeStart = a
+            if (b.isNotEmpty()) timeEnd = b
+        }
+        loaded = true
+    }
+
+    /** 单项设置立即提交后端（PUT 完整配置）；失败时回滚 UI 由调用方传 revert */
+    fun patch(field: String, value: Any?, revert: () -> Unit, onOk: () -> Unit = {}) {
+        if (pending) return
+        pending = true
+        scope.launch {
+            val ok = controller.patchSettingsConfig(roomId, JSONObject().put(field, value))
+            pending = false
+            if (ok) onOk() else revert()
+        }
+    }
+
+    fun patchHandleTime(enabled: Boolean, a: String, b: String, revert: () -> Unit) {
+        if (pending) return
+        val arr = JSONArray().apply {
+            if (enabled) {
+                put(if (a.isBlank()) JSONObject.NULL else a.trim())
+                put(if (b.isBlank()) JSONObject.NULL else b.trim())
+            } else {
+                put(JSONObject.NULL)
+                put(JSONObject.NULL)
             }
-            loaded = true
+        }
+        pending = true
+        scope.launch {
+            val ok = controller.patchSettingsConfig(roomId, JSONObject().put("handleTime", arr))
+            pending = false
+            if (!ok) revert()
         }
     }
 
@@ -162,201 +231,288 @@ fun RoomSettingsScreen(controller: AppController, roomId: String, onBack: () -> 
                 .padding(top = paddingValues.calculateTopPadding()),
         ) {
             if (controller.settingsLoading || !loaded) {
+                val err = controller.settingsError
                 Text(
-                    text = if (controller.settingsError != null) controller.settingsError ?: "" else "正在加载设置…",
+                    text = err ?: "正在加载设置…",
                     fontSize = 13.sp,
-                    color = if (controller.settingsError != null) colors.error else colors.onSurfaceVariantSummary,
+                    color = if (err != null) colors.error else colors.onSurfaceVariantSummary,
                     modifier = Modifier.padding(20.dp),
                 )
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    item { SettingsHeader("基本信息") }
                     item {
-                        Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
-                            Column {
-                                Text(
-                                    text = "房间号",
-                                    fontSize = 12.sp,
-                                    color = colors.onSurfaceVariantSummary,
-                                )
-                                Text(
-                                    text = room?.channelId ?: "—",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = colors.onSurface,
-                                )
-                                Spacer(Modifier.height(10.dp))
+                        // 主播信息
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            insideMargin = PaddingValues(16.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                val avatar = room?.avatarUrl
+                                if (!avatar.isNullOrEmpty()) {
+                                    AsyncImage(
+                                        model = avatar,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(RoundedCornerShape(14.dp)),
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(colors.surfaceContainerHigh),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = (room?.ownerName ?: "直").take(1),
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = colors.onSurfaceVariantSummary,
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = room?.ownerName ?: "直播间",
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = colors.onSurface,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(
+                                        text = "房间号 ${room?.channelId ?: roomId.take(8)}",
+                                        fontSize = 12.sp,
+                                        color = colors.onSurfaceVariantSummary,
+                                    )
+                                }
+                                val st = room?.statusLabel ?: ""
+                                if (st.isNotEmpty()) {
+                                    Text(
+                                        text = st,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = colors.primary,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(colors.primary.copy(alpha = 0.12f))
+                                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 TextField(
                                     value = remarks,
                                     onValueChange = { remarks = it },
                                     label = "备注",
                                     singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier.weight(1f),
                                 )
-                                Spacer(Modifier.height(10.dp))
-                                ToggleRow(
-                                    label = "自动监控开播",
-                                    desc = "关闭后房间变为「已暂停」，开播不再检测、不再自动录",
-                                    checked = autoRecord,
-                                    onToggle = { autoRecord = !autoRecord },
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                ToggleRow(
-                                    label = "录制完成通知 webhook",
-                                    desc = "录完把文件信息推给 webhook（转码/上传等规则在网页端）",
-                                    checked = sendToWebhook,
-                                    onToggle = { sendToWebhook = !sendToWebhook },
-                                )
+                                MiuixButton(
+                                    onClick = {
+                                        val target = remarks.trim()
+                                        val prev = remarksSaved
+                                        remarks = target
+                                        patch("remarks", target, { remarks = prev }, { remarksSaved = target })
+                                    },
+                                    enabled = !pending,
+                                    modifier = Modifier.height(40.dp),
+                                    colors = ButtonDefaults.buttonColorsPrimary(),
+                                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                ) {
+                                    Text(text = "保存", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                }
                             }
                         }
                     }
-                    item { SettingsHeader("文件") }
+
+                    item { SettingsHeader("监听") }
                     item {
-                        Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
-                            Column {
-                                SelectRow(
-                                    label = "录制器",
-                                    value = labelOf(RECORDER_TYPES, recorderType),
-                                    onClick = { picker = "recorderType" to RECORDER_TYPES },
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                SelectRow(
-                                    label = "视频格式",
-                                    value = labelOf(VIDEO_FORMATS, videoFormat),
-                                    onClick = { picker = "videoFormat" to VIDEO_FORMATS },
-                                )
-                                Spacer(Modifier.height(10.dp))
-                                TextField(
-                                    value = segment,
-                                    onValueChange = { segment = it.filter { ch -> ch.isDigit() } },
-                                    label = "分段（分钟，0 表示不分段）",
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                Spacer(Modifier.height(10.dp))
-                                ToggleRow(
-                                    label = "转封装为 MP4",
-                                    desc = null,
-                                    checked = convert2Mp4,
-                                    onToggle = { convert2Mp4 = !convert2Mp4 },
-                                )
-                            }
-                        }
-                    }
-                    item { SettingsHeader("监控时间段") }
-                    item {
-                        Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
-                            Column {
-                                ToggleRow(
-                                    label = "仅在此时间段监控",
-                                    desc = "只在这个时间段检查开播，可减少风控；不是录制时间段",
-                                    checked = timeWindowEnabled,
-                                    onToggle = { timeWindowEnabled = !timeWindowEnabled },
-                                )
-                                if (timeWindowEnabled) {
-                                    Spacer(Modifier.height(10.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        TextField(
-                                            value = timeStart,
-                                            onValueChange = { timeStart = it },
-                                            label = "开始 (HH:mm)",
-                                            singleLine = true,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        TextField(
-                                            value = timeEnd,
-                                            onValueChange = { timeEnd = it },
-                                            label = "结束 (HH:mm)",
-                                            singleLine = true,
-                                            modifier = Modifier.weight(1f),
-                                        )
+                        SettingsCard {
+                            ToggleRow(
+                                label = "开播自动录制",
+                                checked = autoRecord,
+                                onToggle = { next ->
+                                    autoRecord = next
+                                    patch("disableAutoCheck", !next, { autoRecord = !next })
+                                },
+                            )
+                            SettingDivider()
+                            ToggleRow(
+                                label = "仅录音频",
+                                checked = onlyAudio,
+                                onToggle = { next ->
+                                    onlyAudio = next
+                                    patch("onlyAudio", next, { onlyAudio = !next })
+                                },
+                            )
+                            SettingDivider()
+                            ToggleRow(
+                                label = "仅在时间段内监听",
+                                checked = timeWindowEnabled,
+                                onToggle = { next ->
+                                    if (next && (!TIME_RE.matches(timeStart.trim()) || !TIME_RE.matches(timeEnd.trim()))) {
+                                        toast("时间格式为 HH:mm")
+                                    } else {
+                                        val prev = timeWindowEnabled
+                                        timeWindowEnabled = next
+                                        patchHandleTime(next, timeStart, timeEnd) { timeWindowEnabled = prev }
+                                    }
+                                },
+                            )
+                            if (timeWindowEnabled) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    TextField(
+                                        value = timeStart,
+                                        onValueChange = { timeStart = it },
+                                        label = "开始 HH:mm",
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextField(
+                                        value = timeEnd,
+                                        onValueChange = { timeEnd = it },
+                                        label = "结束 HH:mm",
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    MiuixButton(
+                                        onClick = {
+                                            if (!TIME_RE.matches(timeStart.trim()) || !TIME_RE.matches(timeEnd.trim())) {
+                                                toast("时间格式为 HH:mm")
+                                            } else {
+                                                patchHandleTime(true, timeStart, timeEnd) {}
+                                            }
+                                        },
+                                        enabled = !pending,
+                                        modifier = Modifier.height(40.dp),
+                                        colors = ButtonDefaults.buttonColorsPrimary(),
+                                        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    ) {
+                                        Text(text = "应用", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             }
                         }
                     }
-                    item { SettingsHeader("直播流") }
+
+                    item { SettingsHeader("录制") }
                     item {
-                        Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
-                            Column {
-                                SelectRow(
-                                    label = "画质",
-                                    value = labelOf(QUALITIES, quality),
-                                    onClick = { picker = "quality" to QUALITIES },
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                SelectRow(
-                                    label = "流格式",
-                                    value = labelOf(STREAM_FORMATS, formatName),
-                                    onClick = { picker = "formatName" to STREAM_FORMATS },
-                                )
-                            }
+                        SettingsCard {
+                            SelectRow(
+                                label = "录制器",
+                                value = labelOf(RECORDER_TYPES, recorderType),
+                                onClick = { picker = "recorderType" to RECORDER_TYPES },
+                            )
+                            SettingDivider()
+                            SelectRow(
+                                label = "画质",
+                                value = labelOf(QUALITIES, quality),
+                                onClick = { picker = "quality" to QUALITIES },
+                            )
+                            SettingDivider()
+                            SelectRow(
+                                label = "流格式",
+                                value = labelOf(STREAM_FORMATS, formatName),
+                                onClick = { picker = "formatName" to STREAM_FORMATS },
+                            )
+                            SettingDivider()
+                            SelectRow(
+                                label = "视频格式",
+                                value = labelOf(VIDEO_FORMATS, videoFormat),
+                                onClick = { picker = "videoFormat" to VIDEO_FORMATS },
+                            )
+                            SettingDivider()
+                            SelectRow(
+                                label = "分段",
+                                value = segmentLabel(segment),
+                                onClick = {
+                                    val opts = mutableListOf(
+                                        "0" to "不分段", "15" to "15 分钟", "30" to "30 分钟",
+                                        "60" to "60 分钟", "120" to "120 分钟",
+                                    )
+                                    if (opts.none { it.first == segment }) opts.add(segment to segmentLabel(segment))
+                                    picker = "segment" to opts
+                                },
+                            )
+                            SettingDivider()
+                            ToggleRow(
+                                label = "转封装为 MP4",
+                                checked = convert2Mp4,
+                                onToggle = { next ->
+                                    convert2Mp4 = next
+                                    patch("convert2Mp4", next, { convert2Mp4 = !next })
+                                },
+                            )
                         }
                     }
+
+                    item { SettingsHeader("通知") }
                     item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            MiuixButton(
-                                onClick = onBack,
-                                modifier = Modifier.weight(1f).height(46.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    color = colors.surfaceContainerHigh,
-                                    contentColor = colors.onSurfaceContainer,
-                                ),
-                                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                            ) {
-                                Text(text = "取消", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                            MiuixButton(
-                                onClick = {
-                                    if (controller.settingsSaving) return@MiuixButton
-                                    val seg = segment.toIntOrNull() ?: 30
-                                    val patch = JSONObject().apply {
-                                        put("remarks", remarks)
-                                        put("disableAutoCheck", !autoRecord)
-                                        put("sendToWebhook", sendToWebhook)
-                                        put("recorderType", recorderType)
-                                        put("videoFormat", videoFormat)
-                                        put("segment", seg.toString())
-                                        put("convert2Mp4", convert2Mp4)
-                                        put("quality", quality)
-                                        put("formatName", formatName)
-                                        put(
-                                            "handleTime",
-                                            if (timeWindowEnabled) {
-                                                org.json.JSONArray().apply {
-                                                    put(if (timeStart.isBlank()) JSONObject.NULL else timeStart.trim())
-                                                    put(if (timeEnd.isBlank()) JSONObject.NULL else timeEnd.trim())
-                                                }
-                                            } else {
-                                                org.json.JSONArray().apply {
-                                                    put(JSONObject.NULL)
-                                                    put(JSONObject.NULL)
-                                                }
-                                            },
-                                        )
-                                    }
-                                    scope.launch {
-                                        if (controller.saveSettingsConfig(roomId, patch)) onBack()
+                        SettingsCard {
+                            ToggleRow(
+                                label = "开播提醒",
+                                checked = notify,
+                                onToggle = { next ->
+                                    if (!pending) {
+                                        notify = next
+                                        pending = true
+                                        scope.launch {
+                                            val p = JSONObject()
+                                                .put("liveStartNotification", next)
+                                                .put("liveEndNotification", next)
+                                            val ok = controller.patchSettingsConfig(roomId, p)
+                                            pending = false
+                                            if (!ok) notify = !next
+                                        }
                                     }
                                 },
-                                enabled = !controller.settingsSaving,
-                                modifier = Modifier.weight(1f).height(46.dp),
-                                colors = ButtonDefaults.buttonColorsPrimary(),
-                                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                            ) {
-                                Text(
-                                    text = if (controller.settingsSaving) "保存中…" else "保存",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
+                            )
+                            SettingDivider()
+                            ToggleRow(
+                                label = "录制完成通知 Webhook",
+                                checked = sendToWebhook,
+                                onToggle = { next ->
+                                    sendToWebhook = next
+                                    patch("sendToWebhook", next, { sendToWebhook = !next })
+                                },
+                            )
+                        }
+                    }
+
+                    item {
+                        Spacer(Modifier.height(4.dp))
+                        Card(
+                            onClick = { confirmDelete = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            insideMargin = PaddingValues(vertical = 14.dp),
+                        ) {
+                            Text(
+                                text = "删除直播间",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.error,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
                     }
                 }
@@ -372,6 +528,7 @@ fun RoomSettingsScreen(controller: AppController, roomId: String, onBack: () -> 
             "videoFormat" -> "视频格式"
             "quality" -> "画质"
             "formatName" -> "流格式"
+            "segment" -> "分段"
             else -> "选择"
         },
         summary = null,
@@ -386,6 +543,7 @@ fun RoomSettingsScreen(controller: AppController, roomId: String, onBack: () -> 
             "videoFormat" -> videoFormat
             "quality" -> quality
             "formatName" -> formatName
+            "segment" -> segment
             else -> ""
         }
         Column(
@@ -403,14 +561,35 @@ fun RoomSettingsScreen(controller: AppController, roomId: String, onBack: () -> 
                         .clip(RoundedCornerShape(10.dp))
                         .background(if (selected) colors.primary.copy(alpha = 0.12f) else Color.Transparent)
                         .clickable {
-                            when (key) {
-                                "recorderType" -> recorderType = value
-                                "videoFormat" -> videoFormat = value
-                                "quality" -> quality = value
-                                "formatName" -> formatName = value
-                            }
                             picker = null
                             dismiss?.invoke()
+                            when (key) {
+                                "recorderType" -> {
+                                    val prev = recorderType
+                                    recorderType = value
+                                    patch(key, value, { recorderType = prev })
+                                }
+                                "videoFormat" -> {
+                                    val prev = videoFormat
+                                    videoFormat = value
+                                    patch(key, value, { videoFormat = prev })
+                                }
+                                "quality" -> {
+                                    val prev = quality
+                                    quality = value
+                                    patch(key, value, { quality = prev })
+                                }
+                                "formatName" -> {
+                                    val prev = formatName
+                                    formatName = value
+                                    patch(key, value, { formatName = prev })
+                                }
+                                "segment" -> {
+                                    val prev = segment
+                                    segment = value
+                                    patch(key, value, { segment = prev })
+                                }
+                            }
                         }
                         .padding(horizontal = 10.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -422,7 +601,9 @@ fun RoomSettingsScreen(controller: AppController, roomId: String, onBack: () -> 
                         color = if (selected) colors.primary else colors.onSurface,
                         modifier = Modifier.weight(1f),
                     )
-                    if (selected) Text(text = "✓", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.primary)
+                    if (selected) {
+                        Text(text = "✓", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.primary)
+                    }
                 }
             }
             MiuixButton(
@@ -438,39 +619,97 @@ fun RoomSettingsScreen(controller: AppController, roomId: String, onBack: () -> 
             }
         }
     }
+
+    WindowDialog(
+        show = confirmDelete,
+        title = "删除直播间",
+        summary = "删除后不再检查这个直播间，往期录像保留。",
+        onDismissRequest = { confirmDelete = false },
+        onDismissFinished = { confirmDelete = false },
+    ) {
+        val dismiss = LocalDismissState.current
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            MiuixButton(
+                onClick = {
+                    confirmDelete = false
+                    dismiss?.invoke()
+                    scope.launch {
+                        controller.deleteRoom(roomId)
+                        if (controller.rooms.none { it.id == roomId }) onDeleted()
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(color = colors.error, contentColor = colors.onError),
+                insideMargin = PaddingValues(vertical = 12.dp, horizontal = 16.dp),
+            ) {
+                Text(text = "删除", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            }
+            MiuixButton(
+                onClick = { confirmDelete = false; dismiss?.invoke() },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                    color = colors.surfaceContainerHigh,
+                    contentColor = colors.onSurfaceContainer,
+                ),
+                insideMargin = PaddingValues(vertical = 12.dp, horizontal = 16.dp),
+            ) {
+                Text(text = "取消", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsCard(content: @Composable () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
+    ) {
+        Column {
+            content()
+        }
+    }
 }
 
 @Composable
 private fun SettingsHeader(title: String) {
     val colors = MiuixTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = title,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.onSurfaceVariantSummary,
-        )
-    }
+    Text(
+        text = title,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = colors.onSurfaceVariantSummary,
+        modifier = Modifier.padding(horizontal = 4.dp),
+    )
 }
 
 @Composable
-private fun ToggleRow(label: String, desc: String?, checked: Boolean, onToggle: () -> Unit) {
+private fun SettingDivider() {
     val colors = MiuixTheme.colorScheme
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.onSurface)
-            if (!desc.isNullOrEmpty()) {
-                Spacer(Modifier.height(2.dp))
-                Text(text = desc, fontSize = 11.sp, color = colors.onSurfaceVariantSummary)
-            }
-        }
-        Spacer(Modifier.width(10.dp))
-        Switch(checked = checked, onCheckedChange = { onToggle() })
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(colors.surfaceContainerHigh.copy(alpha = 0.6f)),
+    )
+}
+
+@Composable
+private fun ToggleRow(label: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            fontSize = 15.sp,
+            color = colors.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(checked = checked, onCheckedChange = { onToggle(!checked) })
     }
 }
 
@@ -480,33 +719,31 @@ private fun SelectRow(label: String, value: String, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
             .clickable(
-                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick,
             )
-            .padding(vertical = 4.dp),
+            .padding(vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = label,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
+            fontSize = 15.sp,
             color = colors.onSurface,
             modifier = Modifier.weight(1f),
         )
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(colors.surfaceContainerHigh)
-                .padding(horizontal = 12.dp, vertical = 7.dp),
-        ) {
-            Text(
-                text = "$value ▾",
-                fontSize = 13.sp,
-                color = colors.onSurface,
-            )
-        }
+        Text(
+            text = value,
+            fontSize = 14.sp,
+            color = colors.onSurfaceVariantSummary,
+        )
+        Spacer(Modifier.width(6.dp))
+        Image(
+            painter = painterResource(TablerOutline.drawable.tabler_ic_chevron_down_outline),
+            contentDescription = null,
+            colorFilter = ColorFilter.tint(colors.onSurfaceVariantSummary),
+            modifier = Modifier.size(14.dp),
+        )
     }
 }

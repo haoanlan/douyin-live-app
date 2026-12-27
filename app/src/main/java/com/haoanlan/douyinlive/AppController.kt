@@ -189,6 +189,30 @@ class AppController(private val app: Application) {
         }
     }
 
+    /** 单项设置立即生效：GET 完整配置 → 合并 patch → PUT 回去（不打断页面，不回 loading） */
+    suspend fun patchSettingsConfig(id: String, patch: JSONObject): Boolean {
+        settingsError = null
+        try {
+            val updated = withContext(Dispatchers.IO) {
+                val current = JSONObject(Api.getRecorderConfig(id).toString())
+                current.put("id", id)
+                val it = patch.keys()
+                while (it.hasNext()) {
+                    val k = it.next()
+                    current.put(k, patch.get(k))
+                }
+                Api.putRecorder(id, current)
+                current
+            }
+            settingsConfig = updated
+            refreshRooms(false, silent = true)
+            return true
+        } catch (e: Exception) {
+            if (isAuthError(e)) logout() else settingsError = e.message ?: "保存失败"
+            return false
+        }
+    }
+
     // ---- 实时弹幕 ----
     var danmus by mutableStateOf<List<DanmuMessage>>(emptyList())
         private set
@@ -771,13 +795,19 @@ class AppController(private val app: Application) {
 
     // ---------------- 播放 ----------------
 
-    /** 解析往期录播的播放地址（优先按记录 id 走服务端定位文件） */
+    /** 解析往期录播的播放地址：优先走 /common/video（支持 Range 拖动进度），兜底 assets 下载 */
     suspend fun resolveVodUrl(entry: RecordHistoryEntry): String? = withContext(Dispatchers.IO) {
         try {
-            val byId = runCatching { Api.recordHistoryFileUrl(entry.id) }.getOrNull()
-            if (!byId.isNullOrEmpty()) return@withContext byId
-            val path = entry.videoFilePath
-            if (!path.isNullOrEmpty()) Api.applyVideoId(path) else null
+            val info = runCatching { Api.recordHistoryFileInfo(entry.id) }.getOrNull()
+            val path = info?.first ?: entry.videoFilePath
+            val fileId = info?.second
+            if (!path.isNullOrEmpty()) {
+                val viaId = runCatching { Api.applyVideoId(path) }.getOrNull()
+                if (!viaId.isNullOrEmpty()) return@withContext viaId
+            }
+            if (!fileId.isNullOrEmpty()) return@withContext Api.assetsDownloadUrl(fileId)
+            actionError = "录像文件不存在"
+            null
         } catch (e: Exception) {
             if (isAuthError(e)) logout() else actionError = e.message ?: "无法播放"
             null
@@ -787,8 +817,11 @@ class AppController(private val app: Application) {
     /** 下载往期录播到本机 */
     suspend fun downloadHistoryEntry(entry: RecordHistoryEntry): String? = withContext(Dispatchers.IO) {
         try {
-            val url = Api.recordHistoryFileUrl(entry.id) ?: throw ApiException("找不到录像文件")
-            val name = (entry.videoFilePath?.substringAfterLast('/')
+            val info = runCatching { Api.recordHistoryFileInfo(entry.id) }.getOrNull()
+            val path = info?.first ?: entry.videoFilePath
+            val fid = info?.second ?: throw ApiException("找不到录像文件")
+            val url = Api.assetsDownloadUrl(fid)
+            val name = (path?.substringAfterLast('/')
                 ?: (entry.title.trim().ifEmpty { "录像" } + entry.id.toString() + ".flv"))
                 .replace(Regex("[\\\\/:*?\"<>|]"), "_")
             val dm = app.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager

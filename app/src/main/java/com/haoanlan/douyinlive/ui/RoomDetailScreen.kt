@@ -23,9 +23,13 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.IntOffset
 import java.util.Locale
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,6 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,17 +67,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -87,6 +97,7 @@ import com.haoanlan.douyinlive.data.DanmuMessage
 import com.haoanlan.douyinlive.data.RecordHistoryEntry
 import com.haoanlan.douyinlive.data.RecorderItem
 import com.haoanlan.douyinlive.data.ServerFile
+import com.haoanlan.douyinlive.data.formatHms
 import com.haoanlan.douyinlive.data.parseDanmuSse
 import com.haoanlan.douyinlive.net.Api
 import com.haoanlan.douyinlive.net.SseConnection
@@ -139,6 +150,7 @@ fun RoomDetailScreen(
     var downloadingId by remember { mutableStateOf<Long?>(null) }
     var vodUrl by remember { mutableStateOf<String?>(null) }
     var vodTitle by remember { mutableStateOf("") }
+    var vodEntryId by remember { mutableStateOf<Long?>(null) }
     var vodBusyId by remember { mutableStateOf<Long?>(null) }
     val inPip = MainActivity.inPip.value
 
@@ -168,12 +180,19 @@ fun RoomDetailScreen(
         }
     }
 
+    fun exitVod() {
+        vodUrl = null
+        vodTitle = ""
+        vodEntryId = null
+        paused = false
+        controlsVisible = true
+    }
+
     BackHandler(enabled = fullscreen || vodUrl != null) {
         if (fullscreen) {
             fullscreen = false
         } else if (vodUrl != null) {
-            vodUrl = null
-            vodTitle = ""
+            exitVod()
         }
     }
 
@@ -412,6 +431,7 @@ fun RoomDetailScreen(
                 onToggleFullscreen = { fullscreen = !fullscreen },
                 onTogglePause = { paused = !paused }
                 , onToggleControls = { controlsVisible = !controlsVisible },
+                onExitVod = { exitVod() },
             )
 
             if (!fullscreen) {
@@ -451,8 +471,9 @@ fun RoomDetailScreen(
                         )
                     }
                     val showCut = room.isRecording
-                    val showStopMonitor = room.isRecording || room.living
-                    val showStartMonitor = !room.isRecording && room.disableAutoCheck
+                    val monitoring = !room.disableAutoCheck
+                    val showStopMonitor = monitoring
+                    val showStartMonitor = !monitoring && !room.isRecording
                     if (showCut || showStopMonitor || showStartMonitor) {
                         Spacer(Modifier.height(8.dp))
                         Row(
@@ -474,27 +495,27 @@ fun RoomDetailScreen(
                             }
                             if (showStopMonitor) {
                                 SecondaryAction(
-                                    label = "停止监控",
+                                    label = "停止监听",
                                     icon = TablerOutline.drawable.tabler_ic_player_stop_outline,
                                     enabled = !busy,
                                     modifier = Modifier.weight(1f),
                                 ) {
                                     scope.launch {
                                         controller.stopMonitoring(room.id)
-                                        toast("已停止监控，下次开播不再自动录")
+                                        toast("已停止监听")
                                     }
                                 }
                             }
                             if (showStartMonitor) {
                                 SecondaryAction(
-                                    label = if (room.living) "开启监控" else "开启监控",
+                                    label = "开始监听",
                                     icon = TablerOutline.drawable.tabler_ic_playlist_add_outline,
                                     enabled = !busy,
                                     modifier = Modifier.weight(1f),
                                 ) {
                                     scope.launch {
                                         controller.startMonitoring(room.id)
-                                        toast("已开启监控")
+                                        toast("已开始监听")
                                     }
                                 }
                             }
@@ -590,6 +611,7 @@ fun RoomDetailScreen(
                                                     Toast.makeText(context, controller.actionError ?: "播放失败，文件可能已删除", Toast.LENGTH_SHORT).show()
                                                 } else {
                                                     vodTitle = entry.title.trim().ifEmpty { "往期回放" }
+                                                    vodEntryId = entry.id
                                                     vodUrl = url
                                                 }
                                             }
@@ -609,8 +631,9 @@ fun RoomDetailScreen(
                                             }
                                         }
                                     },
-                                    downloading = downloadingId == entry.id || vodBusyId == entry.id,
-                                    playing = vodUrl != null,
+                                    playBusy = vodBusyId == entry.id,
+                                    downloadBusy = downloadingId == entry.id,
+                                    playing = vodEntryId != null && vodEntryId == entry.id,
                                 )
                             }
                         }
@@ -687,8 +710,29 @@ private fun PlayerBox(
     onExitVod: () -> Unit = {},
 ) {
     val live = room.living || room.isRecording
+    val showCover = !live && streamUrl == null && vodTitle == null
     val edgeTop = if (fullscreen) WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 10.dp else 10.dp
     val edgeBottom = if (fullscreen) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 12.dp else 12.dp
+    // 回放进度：轮询位置/时长，拖动时暂停回写位置
+    var vodPosMs by remember { mutableLongStateOf(0L) }
+    var vodDurMs by remember { mutableLongStateOf(0L) }
+    var vodScrubbing by remember { mutableStateOf(false) }
+    var vodScrubFrac by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(vodTitle, exo) {
+        vodPosMs = 0L
+        vodDurMs = 0L
+        vodScrubFrac = 0f
+        if (exo == null || vodTitle == null) return@LaunchedEffect
+        while (true) {
+            delay(300)
+            val d = exo.duration
+            if (d != C.TIME_UNSET && d > 0) vodDurMs = d
+            if (!vodScrubbing) {
+                vodPosMs = exo.currentPosition.coerceAtLeast(0L)
+                if (vodDurMs > 0) vodScrubFrac = (vodPosMs.toFloat() / vodDurMs).coerceIn(0f, 1f)
+            }
+        }
+    }
     DisposableEffect(exo) {
         val listener = object : Player.Listener {
             override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -707,8 +751,8 @@ private fun PlayerBox(
                 onClick = onToggleControls,
             ),
     ) {
-        // 未开播显示封面；开播/播放时用灰黑底
-        if (!live) {
+        // 未开播显示封面；开播/播放/回放时一律用灰黑底
+        if (showCover) {
             val img = room.coverUrl ?: room.avatarUrl
             if (img != null) {
                 AsyncImage(
@@ -763,7 +807,7 @@ private fun PlayerBox(
                     .clipToBounds(),
             )
         }
-        val showControls = controlsVisible || !live || streamUrl == null
+        val showControls = controlsVisible || !live || streamUrl == null || vodTitle != null
         if (showControls) {
             // 顶部栏：全屏时 = 返回 + 主播名 + 省流听播；竖屏 = 状态徽章 + 省流听播
             Row(
@@ -813,7 +857,7 @@ private fun PlayerBox(
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            text = "往期回放",
+                            text = "返回直播",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             color = Color.White,
@@ -868,88 +912,136 @@ private fun PlayerBox(
                 }
             }
             // 底部控制条
-            Row(
+            Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))))
-                    .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = edgeBottom),
-                verticalAlignment = Alignment.CenterVertically,
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)))),
             ) {
-                if (exo != null) {
-                    Box(
+                // 回放进度条
+                if (vodTitle != null && vodDurMs > 0) {
+                    Row(
                         modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.18f))
-                            .clickable(onClick = onTogglePause),
-                        contentAlignment = Alignment.Center,
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 12.dp, top = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (paused) {
-                            Image(
-                                painter = painterResource(TablerOutline.drawable.tabler_ic_player_play_outline),
-                                contentDescription = "播放",
-                                colorFilter = ColorFilter.tint(Color.White),
-                                modifier = Modifier.size(17.dp),
-                            )
-                        } else {
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(4.dp)
-                                        .height(14.dp)
-                                        .clip(RoundedCornerShape(1.5.dp))
-                                        .background(Color.White),
+                        Text(
+                            text = formatHms(
+                                (if (vodScrubbing) (vodDurMs * vodScrubFrac).toLong() else vodPosMs) / 1000
+                            ),
+                            fontSize = 11.sp,
+                            color = Color.White.copy(alpha = 0.9f),
+                            modifier = Modifier.width(46.dp),
+                        )
+                        VodSeekBar(
+                            fraction = vodScrubFrac,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 4.dp),
+                            onScrub = { f ->
+                                vodScrubbing = true
+                                vodScrubFrac = f
+                            },
+                            onCommit = { f ->
+                                vodScrubFrac = f
+                                vodPosMs = (vodDurMs * f).toLong()
+                                exo?.seekTo(vodPosMs)
+                                vodScrubbing = false
+                            },
+                        )
+                        Text(
+                            text = formatHms(vodDurMs / 1000),
+                            fontSize = 11.sp,
+                            color = Color.White.copy(alpha = 0.9f),
+                            modifier = Modifier.width(46.dp),
+                            textAlign = TextAlign.End,
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = edgeBottom),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (exo != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.18f))
+                                .clickable(onClick = onTogglePause),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (paused) {
+                                Image(
+                                    painter = painterResource(TablerOutline.drawable.tabler_ic_player_play_outline),
+                                    contentDescription = "播放",
+                                    colorFilter = ColorFilter.tint(Color.White),
+                                    modifier = Modifier.size(17.dp),
                                 )
-                                Box(
-                                    modifier = Modifier
-                                        .width(4.dp)
-                                        .height(14.dp)
-                                        .clip(RoundedCornerShape(1.5.dp))
-                                        .background(Color.White),
-                                )
+                            } else {
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(4.dp)
+                                            .height(14.dp)
+                                            .clip(RoundedCornerShape(1.5.dp))
+                                            .background(Color.White),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .width(4.dp)
+                                            .height(14.dp)
+                                            .clip(RoundedCornerShape(1.5.dp))
+                                            .background(Color.White),
+                                    )
+                                }
                             }
                         }
+                        Spacer(Modifier.width(8.dp))
                     }
-                    Spacer(Modifier.width(8.dp))
-                }
-                if (live && vodTitle == null) {
-                    OverlayIconButton(
-                        icon = TablerOutline.drawable.tabler_ic_rotate_clockwise_outline,
-                        label = "重连",
-                        onClick = onRetry,
+                    if (live && vodTitle == null) {
+                        OverlayIconButton(
+                            icon = TablerOutline.drawable.tabler_ic_rotate_clockwise_outline,
+                            label = "重连",
+                            onClick = onRetry,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(
+                        text = room.platformLabel,
+                        fontSize = 12.sp,
+                        color = Color.White.copy(alpha = 0.85f),
+                    )
+                    Spacer(Modifier.weight(1f))
+                    if (vodTitle == null) {
+                        OverlayPill(
+                            text = "弹幕",
+                            active = danmuOverlay,
+                            onClick = onToggleDanmu,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    OverlayPill(
+                        text = "小窗",
+                        active = false,
+                        onClick = onEnterPip,
                     )
                     Spacer(Modifier.width(8.dp))
+                    OverlayIconButton(
+                        icon = if (fullscreen) TablerOutline.drawable.tabler_ic_minimize_outline
+                        else TablerOutline.drawable.tabler_ic_maximize_outline,
+                        label = if (fullscreen) "退出全屏" else "全屏",
+                        onClick = onToggleFullscreen,
+                    )
                 }
-                Text(
-                    text = room.platformLabel,
-                    fontSize = 12.sp,
-                    color = Color.White.copy(alpha = 0.85f),
-                )
-                Spacer(Modifier.weight(1f))
-                OverlayPill(
-                    text = "弹幕",
-                    active = danmuOverlay,
-                    onClick = onToggleDanmu,
-                )
-                Spacer(Modifier.width(8.dp))
-                OverlayPill(
-                    text = "小窗",
-                    active = false,
-                    onClick = onEnterPip,
-                )
-                Spacer(Modifier.width(8.dp))
-                OverlayIconButton(
-                    icon = if (fullscreen) TablerOutline.drawable.tabler_ic_minimize_outline
-                    else TablerOutline.drawable.tabler_ic_maximize_outline,
-                    label = if (fullscreen) "退出全屏" else "全屏",
-                    onClick = onToggleFullscreen,
-                )
             }
         }
         // 中间状态
         when {
-            !live && vodTitle == null -> {
+            !live && vodTitle == null && streamUrl == null -> {
                 Box(
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -1006,6 +1098,62 @@ private fun PlayerBox(
 }
 
 private fun controllerDanmusNonEmpty(danmus: List<DanmuMessage>): Boolean = danmus.isNotEmpty()
+
+/** 回放进度条：按住/拖动定位，松手提交 seek */
+@Composable
+private fun VodSeekBar(
+    fraction: Float,
+    onScrub: (Float) -> Unit,
+    onCommit: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var current by remember { mutableFloatStateOf(fraction) }
+    LaunchedEffect(fraction) { current = fraction }
+    Box(
+        modifier = modifier
+            .height(28.dp)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    val w = size.width.toFloat().coerceAtLeast(1f)
+                    val f0 = (down.position.x / w).coerceIn(0f, 1f)
+                    current = f0
+                    onScrub(f0)
+                    drag(down.id) { change ->
+                        val fx = (change.position.x / w).coerceIn(0f, 1f)
+                        current = fx
+                        onScrub(fx)
+                        change.consume()
+                    }
+                    onCommit(current)
+                }
+            },
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val cy = size.height / 2f
+            val track = 3.dp.toPx()
+            val radius = track / 2f
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.3f),
+                topLeft = Offset(0f, cy - radius),
+                size = Size(size.width, track),
+                cornerRadius = CornerRadius(radius, radius),
+            )
+            val filled = size.width * current
+            if (filled > 0f) {
+                drawRoundRect(
+                    color = Color.White,
+                    topLeft = Offset(0f, cy - radius),
+                    size = Size(filled, track),
+                    cornerRadius = CornerRadius(radius, radius),
+                )
+            }
+            val thumbR = 6.dp.toPx()
+            val tx = (size.width * current).coerceIn(thumbR, (size.width - thumbR).coerceAtLeast(thumbR))
+            drawCircle(color = Color.White, radius = thumbR, center = Offset(tx, cy))
+        }
+    }
+}
 
 @Composable
 private fun OverlayPill(
@@ -1113,7 +1261,8 @@ private fun HistoryCard(
     entry: RecordHistoryEntry,
     onClick: () -> Unit,
     onDownload: () -> Unit,
-    downloading: Boolean,
+    playBusy: Boolean = false,
+    downloadBusy: Boolean = false,
     playing: Boolean = false,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -1147,16 +1296,22 @@ private fun HistoryCard(
                     modifier = Modifier.weight(1f),
                 )
                 SmallActionChip(
-                    label = if (downloading && !playing) "读取中…" else "播放",
+                    label = when {
+                        playBusy -> "读取中"
+                        playing -> "播放中"
+                        else -> "播放"
+                    },
                     icon = TablerOutline.drawable.tabler_ic_player_play_outline,
                     onClick = onClick,
+                    enabled = !playBusy,
+                    active = playing,
                 )
                 Spacer(Modifier.width(6.dp))
                 SmallActionChip(
-                    label = if (downloading) "下载中…" else "下载",
+                    label = if (downloadBusy) "下载中" else "下载",
                     icon = TablerOutline.drawable.tabler_ic_download_outline,
                     onClick = onDownload,
-                    enabled = !downloading,
+                    enabled = !downloadBusy,
                 )
             }
         }
@@ -1169,20 +1324,33 @@ private fun SmallActionChip(
     icon: Int,
     onClick: () -> Unit,
     enabled: Boolean = true,
+    active: Boolean = false,
 ) {
     val colors = MiuixTheme.colorScheme
+    val bg = when {
+        active -> colors.primary
+        enabled -> colors.primary.copy(alpha = 0.12f)
+        else -> colors.primary.copy(alpha = 0.05f)
+    }
+    val fg = when {
+        active -> colors.onPrimary
+        enabled -> colors.primary
+        else -> colors.onSurfaceVariantSummary
+    }
     Row(
         modifier = Modifier
+            .width(80.dp)
+            .height(28.dp)
             .clip(RoundedCornerShape(9.dp))
-            .background(colors.primary.copy(alpha = if (enabled) 0.12f else 0.05f))
-            .clickable(enabled = enabled) { onClick() }
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .background(bg)
+            .clickable(enabled = enabled) { onClick() },
+        horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Image(
             painter = painterResource(icon),
             contentDescription = null,
-            colorFilter = ColorFilter.tint(if (enabled) colors.primary else colors.onSurfaceVariantSummary),
+            colorFilter = ColorFilter.tint(fg),
             modifier = Modifier.size(12.dp),
         )
         Spacer(Modifier.width(4.dp))
@@ -1190,7 +1358,8 @@ private fun SmallActionChip(
             text = label,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
-            color = if (enabled) colors.primary else colors.onSurfaceVariantSummary,
+            color = fg,
+            maxLines = 1,
         )
     }
 }

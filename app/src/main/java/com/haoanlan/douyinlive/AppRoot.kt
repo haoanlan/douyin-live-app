@@ -127,7 +127,12 @@ fun AppRoot() {
                     }
                     current.startsWith("roomsettings:") -> {
                         val id = current.removePrefix("roomsettings:")
-                        RoomSettingsScreen(controller, roomId = id, onBack = { route = "detail:$id" })
+                        RoomSettingsScreen(
+                            controller,
+                            roomId = id,
+                            onBack = { route = "detail:$id" },
+                            onDeleted = { route = "home" },
+                        )
                     }
                     else -> HomeScreen(
                         controller = controller,
