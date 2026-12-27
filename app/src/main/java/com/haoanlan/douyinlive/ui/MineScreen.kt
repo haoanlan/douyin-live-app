@@ -106,11 +106,12 @@ fun MineContent(
                     )
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(9.dp))
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(colors.primary.copy(alpha = 0.10f))
                             .clickable(enabled = !controller.serverChecking) {
                                 scope.launch { controller.pingServers(force = true) }
                             }
-                            .padding(horizontal = 2.dp, vertical = 2.dp),
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Image(
@@ -305,12 +306,6 @@ fun MineContent(
                                             )
                                         }
                                     }
-                                    Image(
-                                        painter = painterResource(TablerOutline.drawable.tabler_ic_chevron_right_outline),
-                                        contentDescription = "切换",
-                                        colorFilter = ColorFilter.tint(colors.onSurfaceVariantSummary.copy(alpha = 0.7f)),
-                                        modifier = Modifier.size(16.dp),
-                                    )
                                     SmallIconAction(TablerOutline.drawable.tabler_ic_pencil_outline, "重命名") { renaming = p }
                                     SmallIconAction(TablerOutline.drawable.tabler_ic_trash_outline, "删除") { deleting = p }
                                 }

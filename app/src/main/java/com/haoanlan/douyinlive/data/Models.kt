@@ -93,6 +93,7 @@ data class ResolvedChannel(
     val channelId: String,
     val owner: String,
     val sourceUrl: String,
+    val avatarUrl: String? = null,
 )
 
 data class RecordHistoryEntry(
@@ -266,6 +267,7 @@ fun parseResolvedChannel(json: JSONObject, sourceUrl: String): ResolvedChannel =
         channelId = json.str("channelId"),
         owner = json.str("owner").ifEmpty { "直播间 ${json.str("channelId")}" },
         sourceUrl = sourceUrl,
+        avatarUrl = json.str("avatar").ifEmpty { null }?.replace("/100x100/", "/720x720/"),
     )
 
 fun parseHistory(json: JSONObject): RecordHistoryEntry {

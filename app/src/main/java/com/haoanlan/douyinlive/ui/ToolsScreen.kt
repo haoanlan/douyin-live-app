@@ -54,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -1740,6 +1741,7 @@ private fun CutRangeBar(
         modifier = modifier
             .fillMaxWidth()
             .height(56.dp)
+            .clipToBounds()
             .background(colors.surfaceContainerHigh)
             .pointerInput(durationMs) {
                 val fullW = size.width.toFloat().coerceAtLeast(1f)
@@ -2056,6 +2058,7 @@ private fun FilePickerDialog(
     onConfirm: (List<ServerFile>) -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
+    val preloadScope = rememberCoroutineScope()
     var currentPath by remember { mutableStateOf<String?>(null) }
     var parentPath by remember { mutableStateOf<String?>(null) }
     var entries by remember { mutableStateOf(listOf<ServerFile>()) }
@@ -2081,6 +2084,15 @@ private fun FilePickerDialog(
             controller.dirCache[currentPath] = listing
             entries = listing.files
             parentPath = listing.parentPath
+            // 后台预取子文件夹，点进下一级就不用等“正在读取”
+            preloadScope.launch {
+                listing.files.filter { it.isDirectory }.take(12).forEach { d ->
+                    if (controller.dirCache[d.path] == null) {
+                        val child = runCatching { withContext(Dispatchers.IO) { Api.listFiles(d.path) } }.getOrNull()
+                        if (child != null) controller.dirCache[d.path] = child
+                    }
+                }
+            }
         } catch (e: Exception) {
             if (controller.dirCache[currentPath] == null) error = e.message ?: "读取目录失败"
         } finally {

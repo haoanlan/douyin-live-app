@@ -169,6 +169,9 @@ fun HomeScreen(
                     scope.launch { pagerState.animateScrollToPage(index) }
                 },
                 backdrop = backdrop,
+                shadow = null,
+                indicatorColor = colors.primary.copy(alpha = 0.12f),
+                indicatorPressedColor = colors.primary.copy(alpha = 0.20f),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
@@ -441,6 +444,7 @@ private fun RoomsContent(
                                 lineHeight = 42.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = fg,
+                                modifier = Modifier.alignByBaseline(),
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
@@ -448,7 +452,7 @@ private fun RoomsContent(
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = subFg,
-                                modifier = Modifier.padding(bottom = 6.dp),
+                                modifier = Modifier.alignByBaseline(),
                             )
                         }
                         Row(
@@ -461,13 +465,14 @@ private fun RoomsContent(
                                 lineHeight = 26.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (activeTasks.isNotEmpty()) accent else fg,
+                                modifier = Modifier.alignByBaseline(),
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
                                 text = "个",
                                 fontSize = 12.sp,
                                 color = subFg,
-                                modifier = Modifier.padding(bottom = 3.dp),
+                                modifier = Modifier.alignByBaseline(),
                             )
                         }
                         Row(
@@ -483,7 +488,7 @@ private fun RoomsContent(
                                 diameter = 44.dp,
                             )
                             Spacer(Modifier.width(8.dp))
-                            Column(modifier = Modifier.padding(bottom = 1.dp)) {
+                            Column {
                                 Text(
                                     text = disk?.let { String.format(Locale.US, "%.1f GB", it.freeGb) } ?: "—",
                                     fontSize = 15.sp,

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -24,6 +25,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -178,12 +180,22 @@ fun AddRoomDialog(
                             .background(colors.primary.copy(alpha = 0.18f)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = channel.owner.trim().take(1).ifEmpty { "播" },
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.primary,
-                        )
+                        val avatar = channel.avatarUrl
+                        if (!avatar.isNullOrEmpty()) {
+                            AsyncImage(
+                                model = avatar,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Text(
+                                text = channel.owner.trim().take(1).ifEmpty { "播" },
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.primary,
+                            )
+                        }
                     }
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {

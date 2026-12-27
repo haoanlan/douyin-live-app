@@ -91,7 +91,9 @@ fun QueueContent(
     ) {
         item {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(36.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 QUEUE_TABS.forEachIndexed { index, label ->
@@ -107,12 +109,13 @@ fun QueueContent(
                 if (all.any { it.isCompleted || it.isError }) {
                     MiuixButton(
                         onClick = { confirmClear = true },
+                        modifier = Modifier.height(32.dp),
                         colors = ButtonDefaults.buttonColors(
                             color = colors.tertiaryContainer,
                             contentColor = colors.onTertiaryContainer,
                         ),
                         minHeight = 32.dp,
-                        insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        insideMargin = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                     ) {
                         Text(text = "清空记录", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
@@ -239,16 +242,15 @@ fun QueueContent(
 @Composable
 private fun QueueTab(label: String, count: Int, selected: Boolean, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
-    Column(
+    Box(
         modifier = Modifier
-            .height(32.dp)
+            .height(36.dp)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick,
             ),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+        contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -267,9 +269,10 @@ private fun QueueTab(label: String, count: Int, selected: Boolean, onClick: () -
                 )
             }
         }
-        Spacer(Modifier.height(3.dp))
         Box(
             modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 3.dp)
                 .width(18.dp)
                 .height(2.dp)
                 .clip(RoundedCornerShape(1.dp))
