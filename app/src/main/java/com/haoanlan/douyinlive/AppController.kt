@@ -192,6 +192,9 @@ class AppController(private val app: Application) {
     // ---- 实时弹幕 ----
     var danmus by mutableStateOf<List<DanmuMessage>>(emptyList())
         private set
+    /** 每收到一条弹幕自增，用于触发弹幕飘屏动画（同文本重复也能触发） */
+    var danmuTick by mutableStateOf(0)
+        private set
     var danmuConnected by mutableStateOf(false)
 
     fun pushDanmu(msg: DanmuMessage) {
@@ -199,6 +202,7 @@ class AppController(private val app: Application) {
         next.add(msg)
         next.addAll(danmus.take(149))
         danmus = next
+        danmuTick++
     }
 
     fun clearDanmus() {

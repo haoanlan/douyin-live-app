@@ -5,6 +5,20 @@ import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.util.Rational
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.IntOffset
+import java.util.Locale
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -113,6 +127,7 @@ fun RoomDetailScreen(
     var fullscreen by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var videoAspect by remember { mutableStateOf(1f) }
+    var paused by remember { mutableStateOf(false) }
     val inPip = MainActivity.inPip.value
 
     LaunchedEffect(roomId) {
@@ -178,8 +193,11 @@ fun RoomDetailScreen(
             exo?.release()
         }
     }
-    LaunchedEffect(audioOnly, exo) {
-        exo?.volume = if (audioOnly) 0f else 1f
+    LaunchedEffect(streamUrl) { paused = false }
+    LaunchedEffect(paused, exo) {
+        // 省流听播也要有声音：不再静音，只是不渲染视频画面
+        exo?.volume = 1f
+        if (exo != null) exo.playWhenReady = !paused
     }
     LaunchedEffect(fullscreen, videoAspect) {
         val act = context as? Activity
@@ -235,7 +253,7 @@ fun RoomDetailScreen(
         containerColor = colors.surface,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            if (!fullscreen) {
+            if (!fullscreen && !inPip) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -324,6 +342,8 @@ fun RoomDetailScreen(
                 audioOnly = audioOnly,
                 danmuOverlay = danmuOverlay,
                 danmus = controller.danmus,
+                danmuTick = controller.danmuTick,
+                paused = paused,
                 fullscreen = fullscreen,
                 modifier = if (fullscreen) {
                     Modifier.fillMaxSize()
@@ -340,6 +360,7 @@ fun RoomDetailScreen(
                 onToggleDanmu = { danmuOverlay = !danmuOverlay },
                 onEnterPip = { enterPip() },
                 onToggleFullscreen = { fullscreen = !fullscreen },
+                onTogglePause = { paused = !paused },
             )
 
             if (!fullscreen) {
@@ -538,6 +559,8 @@ private fun PlayerBox(
     audioOnly: Boolean,
     danmuOverlay: Boolean,
     danmus: List<DanmuMessage>,
+    danmuTick: Int,
+    paused: Boolean,
     fullscreen: Boolean,
     modifier: Modifier = Modifier,
     onVideoSize: (Int, Int) -> Unit = { _, _ -> },
@@ -546,8 +569,11 @@ private fun PlayerBox(
     onToggleDanmu: () -> Unit,
     onEnterPip: () -> Unit,
     onToggleFullscreen: () -> Unit,
+    onTogglePause: () -> Unit,
 ) {
     val live = room.living || room.isRecording
+    val edgeTop = if (fullscreen) WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 8.dp else 10.dp
+    val edgeBottom = if (fullscreen) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 10.dp else 8.dp
     DisposableEffect(exo) {
         val listener = object : Player.Listener {
             override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -602,29 +628,22 @@ private fun PlayerBox(
                 Text(text = "省流听播中…", fontSize = 13.sp, color = Color.White.copy(alpha = 0.7f))
             }
         }
-        // 弹幕浮层
-        if (danmuOverlay && live && controllerDanmusNonEmpty(danmus)) {
-            Column(
+        // 弹幕浮层：横向飘屏
+        if (danmuOverlay && live) {
+            DanmakuOverlay(
+                danmus = danmus,
+                tick = danmuTick,
                 modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 12.dp, end = 90.dp, bottom = 46.dp),
-            ) {
-                danmus.take(3).reversed().forEach { dm ->
-                    Text(
-                        text = "${dm.user}：${dm.text}",
-                        fontSize = 12.sp,
-                        color = if (dm.isHighlight) Color(0xFFFFD54F) else Color.White.copy(alpha = 0.92f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
+                    .fillMaxSize()
+                    .padding(top = 44.dp, bottom = 52.dp)
+                    .clipToBounds(),
+            )
         }
-        // 左上状态
+        // 左上状态（录制中显示计时，参考：● 00:16:05 553）
         Row(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(10.dp)
+                .padding(start = 10.dp, top = edgeTop, end = 10.dp)
                 .clip(RoundedCornerShape(9.dp))
                 .background(Color.Black.copy(alpha = 0.5f))
                 .padding(horizontal = 9.dp, vertical = 5.dp),
@@ -644,9 +663,9 @@ private fun PlayerBox(
             )
             Spacer(Modifier.width(5.dp))
             Text(
-                text = "${room.statusLabel} · ${if (room.isRecording) "录制中" else "未录"}",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
+                text = if (room.isRecording) recordTimerText(room, now) else room.statusLabel,
+                fontSize = if (room.isRecording) 13.sp else 11.sp,
+                fontWeight = if (room.isRecording) FontWeight.Bold else FontWeight.Medium,
                 color = Color.White,
             )
         }
@@ -656,25 +675,8 @@ private fun PlayerBox(
                 text = "省流听播",
                 active = audioOnly,
                 onClick = onToggleAudioOnly,
-                modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = edgeTop, end = 10.dp),
             )
-        }
-        // 左下录制时长
-        if (room.isRecording) {
-            Column(modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 44.dp)) {
-                Text(
-                    text = room.elapsedText(now),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                )
-                Text(
-                    text = room.metaSummary,
-                    fontSize = 10.sp,
-                    color = Color.White.copy(alpha = 0.8f),
-                    maxLines = 1,
-                )
-            }
         }
         // 底部控制条
         Row(
@@ -682,12 +684,33 @@ private fun PlayerBox(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))))
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = edgeBottom),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (exo != null) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.18f))
+                        .clickable(onClick = onTogglePause),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        painter = painterResource(
+                            if (paused) TablerOutline.drawable.tabler_ic_player_play_outline
+                            else TablerOutline.drawable.tabler_ic_player_pause_outline
+                        ),
+                        contentDescription = if (paused) "播放" else "暂停",
+                        colorFilter = ColorFilter.tint(Color.White),
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+            }
             Text(
                 text = room.platformLabel,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 color = Color.White.copy(alpha = 0.85f),
             )
             Spacer(Modifier.weight(1f))
@@ -861,6 +884,72 @@ private fun HistoryCard(entry: RecordHistoryEntry, onClick: () -> Unit) {
                     text = entry.metaLine,
                     fontSize = 12.sp,
                     color = colors.onSurfaceVariantSummary,
+                )
+            }
+        }
+    }
+}
+
+private fun recordTimerText(room: RecorderItem, nowMs: Long): String {
+    val start = room.recordStartTimeMs
+    if (start != null && start > 0) {
+        val ms = (nowMs - start).coerceAtLeast(0)
+        val h = ms / 3_600_000
+        val m = (ms / 60_000) % 60
+        val s = (ms / 1000) % 60
+        val milli = ms % 1000
+        return String.format(Locale.US, "%02d:%02d:%02d %03d", h, m, s, milli)
+    }
+    return room.elapsedText(nowMs)
+}
+
+private data class FloatDanmu(val key: Long, val text: String, val highlight: Boolean, val lane: Int)
+
+/** 横向飘屏弹幕（真·弹幕：从右向左飘过视频区域） */
+@Composable
+private fun DanmakuOverlay(
+    danmus: List<DanmuMessage>,
+    tick: Int,
+    modifier: Modifier = Modifier,
+) {
+    val floats = remember { mutableStateListOf<FloatDanmu>() }
+    var seq by remember { mutableLongStateOf(0L) }
+    var lastTick by remember { mutableIntStateOf(tick) }
+    LaunchedEffect(tick) {
+        if (tick == lastTick) return@LaunchedEffect
+        lastTick = tick
+        val dm = danmus.firstOrNull() ?: return@LaunchedEffect
+        floats.add(FloatDanmu(seq, "${dm.user}：${dm.text}", dm.isHighlight, (seq % 4).toInt()))
+        seq += 1
+        while (floats.size > 12) floats.removeAt(0)
+    }
+    BoxWithConstraints(modifier = modifier) {
+        val widthPx = constraints.maxWidth.toFloat()
+        val laneHeight = 24.dp
+        floats.forEach { f ->
+            key(f.key) {
+                val anim = remember { Animatable(1f) }
+                LaunchedEffect(f.key) {
+                    anim.snapTo(1f)
+                    anim.animateTo(-1f, tween(durationMillis = 9000, easing = LinearEasing))
+                    floats.remove(f)
+                }
+                Text(
+                    text = f.text,
+                    maxLines = 1,
+                    softWrap = false,
+                    style = TextStyle(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (f.highlight) Color(0xFFFFD54F) else Color.White,
+                        shadow = Shadow(Color.Black.copy(alpha = 0.9f), Offset(1f, 1f), blurRadius = 4f),
+                    ),
+                    modifier = Modifier.offset {
+                        IntOffset(
+                            x = (widthPx * anim.value).toInt(),
+                            y = (laneHeight.toPx() * f.lane).toInt(),
+                        )
+                    },
                 )
             }
         }
