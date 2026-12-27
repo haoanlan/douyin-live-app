@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haoanlan.douyinlive.AppController
@@ -242,7 +243,8 @@ private fun OptionDialog(
     WindowDialog(
         show = true,
         title = title,
-        summary = "",
+        summary = null,
+        insideMargin = DpSize(22.dp, 16.dp),
         onDismissRequest = onDismiss,
         onDismissFinished = onDismiss,
     ) {
@@ -365,15 +367,19 @@ private fun SelectTile(
     val valueLabel = if (enabled) (options.firstOrNull { it.first == value }?.second ?: "未选择") else "—"
     Column(
         modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
+            .fillMaxWidth()
+            .height(58.dp)
+            .clip(RoundedCornerShape(12.dp))
             .background(colors.surfaceContainerHigh)
             .clickable(enabled = enabled) { open = true }
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(horizontal = 14.dp),
+        verticalArrangement = Arrangement.Center,
     ) {
         Text(
             text = label,
             fontSize = 11.sp,
             color = colors.onSurfaceVariantSummary,
+            maxLines = 1,
         )
         Spacer(Modifier.height(3.dp))
         Text(
@@ -678,7 +684,7 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(148.dp),
+                            .height(208.dp),
                     ) {
                         if (picked.isEmpty()) {
                             Column(
@@ -929,7 +935,8 @@ private fun FilePickerDialog(
     WindowDialog(
         show = true,
         title = if (multi) "选择文件（可多选）" else "选择文件",
-        summary = "",
+        summary = null,
+        insideMargin = DpSize(22.dp, 16.dp),
         onDismissRequest = onDismiss,
         onDismissFinished = onDismiss,
     ) {
