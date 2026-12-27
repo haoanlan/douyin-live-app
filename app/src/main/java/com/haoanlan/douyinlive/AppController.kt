@@ -440,6 +440,7 @@ class AppController(private val app: Application) {
         } finally {
             globalConfigSaving = false
         }
+        return false
     }
 
     fun logout() {

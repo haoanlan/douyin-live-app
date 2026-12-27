@@ -49,7 +49,7 @@ import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.LocalDismissState
+import top.yukonga.miuix.kmp.theme.LocalDismissState
 import top.yukonga.miuix.kmp.window.WindowDialog
 import java.util.Locale
 
@@ -470,7 +470,7 @@ fun MineContent(
             onConfirm = {
                 controller.removeServer(p.id)
                 deleting = null
-                controller.pingServers()
+                scope.launch { controller.pingServers() }
             },
         )
     }
