@@ -1865,6 +1865,25 @@ private fun CutRangeBar(
     }
 }
 
+/** 服务端波形数据（min/max 成对，16 位）压成 bars 根柱子 */
+private fun downsamplePeaks(peaks: DoubleArray, bars: Int): FloatArray {
+    val n = peaks.size / 2
+    if (n <= 0 || bars <= 0) return FloatArray(0)
+    val out = FloatArray(bars)
+    for (b in 0 until bars) {
+        val i0 = (b.toLong() * n / bars).toInt().coerceIn(0, n - 1)
+        val i1 = (((b + 1).toLong() * n / bars).toInt()).coerceIn(i0 + 1, n)
+        var m = 0.0
+        for (i in i0 until i1) {
+            val v = maxOf(abs(peaks[i * 2]), abs(peaks[i * 2 + 1]))
+            if (v > m) m = v
+        }
+        // 16 位 peak（-32768..32767）；开根号让小声/大声差别更明显，便于找热点
+        out[b] = kotlin.math.sqrt((m / 32768.0).coerceIn(0.0, 1.0)).toFloat()
+    }
+    return out
+}
+
 private data class VideoMeta(val aspect: Float, val durationMs: Long)
 
 /** 只读视频元数据（宽高/旋转/时长），不抽帧 */
