@@ -1,5 +1,11 @@
 package com.haoanlan.douyinlive.ui
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,8 +36,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
@@ -90,6 +98,13 @@ fun MineContent(
             SectionHeader(
                 title = "服务器",
                 trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "${controller.servers.size} 台",
+                        fontSize = 12.sp,
+                        color = colors.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(end = 10.dp),
+                    )
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(9.dp))
@@ -113,53 +128,53 @@ fun MineContent(
                             color = colors.primary,
                         )
                     }
+                    }
                 },
             )
         }
         item {
-            Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
-                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                    controller.servers.forEach { p ->
-                        val active = p.id == controller.activeServerId
-                        val status = controller.serverStatus[p.id]
+            val active = controller.servers.firstOrNull { it.id == controller.activeServerId }
+            val others = controller.servers.filter { it.id != controller.activeServerId }
+            Column {
+                if (active != null) {
+                    val status = controller.serverStatus[active.id]
+                    val statusText = when {
+                        switching == active.id -> "连接中…"
+                        status == true -> "在线" + (if (active.version.isNotEmpty()) " · ${active.version}" else "")
+                        status == false -> "离线"
+                        else -> "检测中…"
+                    }
+                    val statusColor = when {
+                        status == true -> OnlineGreen
+                        status == false -> colors.error
+                        else -> colors.onSurfaceVariantSummary
+                    }
+                    Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable(enabled = !active && switching == null) {
-                                    if (!active) {
-                                        switching = p.id
-                                        scope.launch {
-                                            val err = controller.switchServer(p.id)
-                                            switching = null
-                                            if (err != null) toast = err
-                                        }
-                                    }
-                                }
-                                .padding(horizontal = 2.dp, vertical = 9.dp),
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(colors.primary.copy(alpha = 0.16f), colors.primary.copy(alpha = 0.03f))
+                                    )
+                                )
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            // 状态点
                             Box(
                                 modifier = Modifier
-                                    .size(20.dp)
+                                    .size(30.dp)
                                     .clip(CircleShape)
-                                    .background(
-                                        when (status) {
-                                            true -> OnlineGreen.copy(alpha = 0.16f)
-                                            false -> colors.error.copy(alpha = 0.14f)
-                                            else -> colors.surfaceContainerHigh
-                                        }
-                                    ),
+                                    .background(colors.primary.copy(alpha = 0.16f)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(8.dp)
+                                        .size(10.dp)
                                         .clip(CircleShape)
                                         .background(
                                             when {
-                                                switching == p.id -> colors.primary
                                                 status == true -> OnlineGreen
                                                 status == false -> colors.error
                                                 else -> colors.onSurfaceVariantSummary.copy(alpha = 0.6f)
@@ -167,81 +182,160 @@ fun MineContent(
                                         ),
                                 )
                             }
-                            Spacer(Modifier.width(10.dp))
+                            Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        text = p.displayName,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                        text = active.displayName,
+                                        fontSize = 17.sp,
+                                        fontWeight = FontWeight.Bold,
                                         color = colors.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false),
-                                    )
-                                    if (active) {
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            text = "当前",
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = colors.primary,
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(colors.primary.copy(alpha = 0.12f))
-                                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.height(2.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = p.url.substringAfter("://", p.url),
-                                        fontSize = 12.sp,
-                                        color = colors.onSurfaceVariantSummary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false),
                                     )
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        text = when {
-                                            switching == p.id -> "连接中…"
-                                            status == true -> "在线" + (if (p.version.isNotEmpty()) " · ${p.version}" else "")
-                                            status == false -> "离线"
-                                            else -> "检测中…"
-                                        },
-                                        fontSize = 12.sp,
-                                        color = when (status) {
-                                            true -> OnlineGreen
-                                            false -> colors.error
-                                            else -> colors.onSurfaceVariantSummary
-                                        },
-                                        maxLines = 1,
+                                        text = "当前",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = colors.primary,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(colors.primary.copy(alpha = 0.14f))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    text = statusText,
+                                    fontSize = 12.sp,
+                                    color = statusColor,
+                                    maxLines = 1,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = active.url.substringAfter("://", active.url),
+                                    fontSize = 11.sp,
+                                    color = colors.onSurfaceVariantSummary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            SmallIconAction(TablerOutline.drawable.tabler_ic_pencil_outline, "重命名") { renaming = active }
+                            SmallIconAction(TablerOutline.drawable.tabler_ic_trash_outline, "删除") { deleting = active }
+                        }
+                    }
+                }
+                if (others.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "其他服务器 · ${others.size}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
+                    )
+                    Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
+                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp)) {
+                            others.forEachIndexed { idx, p ->
+                                val status = controller.serverStatus[p.id]
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable(enabled = switching == null) {
+                                            switching = p.id
+                                            scope.launch {
+                                                val err = controller.switchServer(p.id)
+                                                switching = null
+                                                if (err != null) toast = err
+                                            }
+                                        }
+                                        .padding(vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                when {
+                                                    switching == p.id -> colors.primary
+                                                    status == true -> OnlineGreen
+                                                    status == false -> colors.error
+                                                    else -> colors.onSurfaceVariantSummary.copy(alpha = 0.5f)
+                                                }
+                                            ),
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = p.displayName,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = p.url.substringAfter("://", p.url),
+                                                fontSize = 11.sp,
+                                                color = colors.onSurfaceVariantSummary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                text = when {
+                                                    switching == p.id -> "连接中…"
+                                                    status == true -> "在线"
+                                                    status == false -> "离线"
+                                                    else -> "检测中…"
+                                                },
+                                                fontSize = 11.sp,
+                                                color = when {
+                                                    status == true -> OnlineGreen
+                                                    status == false -> colors.error
+                                                    else -> colors.onSurfaceVariantSummary
+                                                },
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                    Image(
+                                        painter = painterResource(TablerOutline.drawable.tabler_ic_chevron_right_outline),
+                                        contentDescription = "切换",
+                                        colorFilter = ColorFilter.tint(colors.onSurfaceVariantSummary.copy(alpha = 0.7f)),
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    SmallIconAction(TablerOutline.drawable.tabler_ic_pencil_outline, "重命名") { renaming = p }
+                                    SmallIconAction(TablerOutline.drawable.tabler_ic_trash_outline, "删除") { deleting = p }
+                                }
+                                if (idx != others.lastIndex) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 18.dp)
+                                            .height(1.dp)
+                                            .background(colors.surfaceContainerHigh),
                                     )
                                 }
                             }
-                            // 重命名 / 删除
-                            SmallIconAction(TablerOutline.drawable.tabler_ic_pencil_outline, "重命名") { renaming = p }
-                            Spacer(Modifier.width(2.dp))
-                            SmallIconAction(TablerOutline.drawable.tabler_ic_trash_outline, "删除") { deleting = p }
-                        }
-                        if (p != controller.servers.last()) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 30.dp)
-                                    .height(1.dp)
-                                    .background(colors.surfaceContainerHigh),
-                            )
                         }
                     }
+                }
+                Spacer(Modifier.height(10.dp))
+                Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable { adding = true }
-                            .padding(horizontal = 2.dp, vertical = 10.dp),
+                            .padding(horizontal = 14.dp, vertical = 13.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Image(
@@ -266,6 +360,18 @@ fun MineContent(
         item { SectionHeader(title = "存储空间") }
         item {
             val disk = controller.diskSpace
+            val diskFrac by animateFloatAsState(
+                targetValue = (disk?.usedFraction ?: 0.0).toFloat().coerceIn(0f, 1f),
+                animationSpec = tween(700),
+                label = "mineDiskFrac",
+            )
+            val pulse = rememberInfiniteTransition(label = "mineDiskLoad")
+            val loadingAlpha by pulse.animateFloat(
+                initialValue = 0.35f,
+                targetValue = 0.8f,
+                animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+                label = "mineDiskPulse",
+            )
             Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
                 Column {
                     Row(verticalAlignment = Alignment.Bottom) {
@@ -288,11 +394,14 @@ fun MineContent(
                             .fillMaxWidth()
                             .height(6.dp)
                             .clip(RoundedCornerShape(3.dp))
-                            .background(colors.surfaceContainerHigh),
+                            .background(
+                                if (disk == null) colors.surfaceContainerHigh.copy(alpha = loadingAlpha)
+                                else colors.surfaceContainerHigh
+                            ),
                     ) {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth((disk?.usedFraction ?: 0.0).toFloat().coerceIn(0f, 1f))
+                                .fillMaxWidth(diskFrac)
                                 .height(6.dp)
                                 .background(if (disk != null && disk.freeGb < 15.0) colors.error else colors.primary),
                         )
@@ -358,7 +467,7 @@ fun MineContent(
             Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
                 Column {
                     Text(
-                        text = "抖音录播",
+                        text = "录播tools",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.onSurface,

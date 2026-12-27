@@ -996,9 +996,9 @@ class AppController(private val app: Application) {
             val name = file.name.replace(Regex("[\\\\/:*?\"<>|]"), "_")
             val req = DownloadManager.Request(Uri.parse(url))
                 .setTitle(name)
-                .setDescription("抖音录播")
+                .setDescription("录播tools")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "抖音录播/$name")
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "录播tools/$name")
             if (passkey.isNotEmpty()) req.addRequestHeader("Authorization", passkey)
             dm.enqueue(req)
             null
@@ -1045,9 +1045,9 @@ class AppController(private val app: Application) {
             val dm = app.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             val req = DownloadManager.Request(Uri.parse(url))
                 .setTitle(name)
-                .setDescription("抖音录播")
+                .setDescription("录播tools")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "抖音录播/$name")
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "录播tools/$name")
             if (passkey.isNotEmpty()) req.addRequestHeader("Authorization", passkey)
             dm.enqueue(req)
             null

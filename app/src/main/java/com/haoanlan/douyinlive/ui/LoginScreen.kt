@@ -75,7 +75,7 @@ fun LoginScreen(controller: AppController) {
         }
         Spacer(Modifier.height(18.dp))
         Text(
-            text = "抖音录播",
+            text = "录播tools",
             fontSize = 26.sp,
             fontWeight = FontWeight.Bold,
             color = MiuixTheme.colorScheme.onSurface,

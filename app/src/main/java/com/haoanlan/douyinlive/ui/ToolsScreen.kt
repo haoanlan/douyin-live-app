@@ -125,6 +125,7 @@ import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.LocalDismissState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.window.WindowBottomSheet
 import top.yukonga.miuix.kmp.window.WindowDialog
 
 data class ToolDef(
@@ -560,6 +561,7 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
         )
     }
     var cutOverride by remember { mutableStateOf(cachedCut?.optBoolean("override", true) ?: true) }
+    var showCutSheet by remember { mutableStateOf(false) }
     var cfgLoaded by remember { mutableStateOf(cacheReady) }
     val cutPlayer = remember(tool) {
         if (tool == "cut") {
@@ -748,7 +750,7 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
         cutWaveformLoading = false
     }
 
-    fun submit() {
+    fun submit(onSuccess: (() -> Unit)? = null) {
         if (running) return
         val first = picked.firstOrNull()
         if (first == null) {
@@ -905,6 +907,7 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                 }
                 resultOk = true
                 resultMsg = "已提交 $count 个任务，在「队列」里看进度"
+                onSuccess?.invoke()
             } catch (e: Exception) {
                 resultOk = false
                 resultMsg = e.message ?: "提交失败"
@@ -1009,7 +1012,15 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                     else -> "开始上传"
                 }
                 MiuixButton(
-                    onClick = { submit() },
+                    onClick = {
+                        if (tool == "cut") {
+                            resultOk = null
+                            resultMsg = ""
+                            showCutSheet = true
+                        } else {
+                            submit()
+                        }
+                    },
                     enabled = !running,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1386,50 +1397,11 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                     }
                     Spacer(Modifier.height(10.dp))
                 }
-                if (!cfgLoaded) {
+                if (!cfgLoaded && tool != "cut") {
                     ToolSection(title = "设置") {
                         Text(text = "正在读取设置…", fontSize = 13.sp, color = colors.onSurfaceVariantSummary)
                     }
-                } else if (tool == "cut") {
-                    ToolSection(title = "导出") {
-                        SelectField(
-                            label = "视频预设",
-                            options = ffPresetOptions.map { it.id to it.label },
-                            value = ffPresetId,
-                            emptyHint = "没有预设",
-                            onSelect = { ffPresetId = it },
-                        )
-                        RowDivider()
-                        CompactField(
-                            value = cutFileName,
-                            onValueChange = { cutFileName = it },
-                            label = "文件名（不含 .mp4）",
-                        )
-                        RowDivider()
-                        SelectField(
-                            label = "输出位置",
-                            options = listOf("1" to "视频所在文件夹", "2" to "指定文件夹"),
-                            value = cutSaveType,
-                            emptyHint = "选择输出位置",
-                            onSelect = { cutSaveType = it },
-                        )
-                        if (cutSaveType == "2") {
-                            Spacer(Modifier.height(6.dp))
-                            CompactField(
-                                value = cutSavePath,
-                                onValueChange = { cutSavePath = it },
-                                label = "保存目录（服务器路径）",
-                            )
-                        }
-                        RowDivider()
-                        SwitchRow(
-                            label = "覆盖同名文件",
-                            desc = "输出文件已存在时直接覆盖",
-                            checked = cutOverride,
-                            onChange = { cutOverride = it },
-                        )
-                    }
-                } else ToolSection(title = "设置") {
+                } else if (tool != "cut") ToolSection(title = "设置") {
                     when (tool) {
                         "merge" -> {
                             SwitchRow(
@@ -1611,6 +1583,79 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
         }
     }
 
+    if (tool == "cut" && showCutSheet) {
+        WindowBottomSheet(
+            show = true,
+            title = "导出切片",
+            insideMargin = DpSize(0.dp, 0.dp),
+            onDismissRequest = { if (!running) showCutSheet = false },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 2.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                SelectField(
+                    label = "视频预设",
+                    options = ffPresetOptions.map { it.id to it.label },
+                    value = ffPresetId,
+                    emptyHint = "没有预设",
+                    onSelect = { ffPresetId = it },
+                )
+                CompactField(
+                    value = cutFileName,
+                    onValueChange = { cutFileName = it },
+                    label = "文件名（不含 .mp4）",
+                )
+                SelectField(
+                    label = "输出位置",
+                    options = listOf("1" to "视频所在文件夹", "2" to "指定文件夹"),
+                    value = cutSaveType,
+                    emptyHint = "选择输出位置",
+                    onSelect = { cutSaveType = it },
+                )
+                if (cutSaveType == "2") {
+                    CompactField(
+                        value = cutSavePath,
+                        onValueChange = { cutSavePath = it },
+                        label = "保存目录（服务器路径）",
+                    )
+                }
+                SwitchRow(
+                    label = "覆盖同名文件",
+                    desc = "输出文件已存在时直接覆盖",
+                    checked = cutOverride,
+                    onChange = { cutOverride = it },
+                )
+                if (resultOk == false && resultMsg.isNotEmpty()) {
+                    Text(
+                        text = resultMsg,
+                        fontSize = 12.sp,
+                        color = colors.error,
+                    )
+                }
+                MiuixButton(
+                    onClick = { submit { showCutSheet = false } },
+                    enabled = !running,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                ) {
+                    Text(
+                        text = if (running) "提交中…" else "导出切片",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+    }
+
     if (pickerOpen) {
         FilePickerDialog(
             controller = controller,
@@ -1684,6 +1729,7 @@ private fun CutRangeBar(
     val scroll = remember(durationMs) { mutableFloatStateOf(0f) }
     val startNow by rememberUpdatedState(startMs)
     val endNow by rememberUpdatedState(endMs)
+    val posNow by rememberUpdatedState(positionMs)
     val onStartNow by rememberUpdatedState(onStartChange)
     val onEndNow by rememberUpdatedState(onEndChange)
     val onPosNow by rememberUpdatedState(onPositionChange)
@@ -1703,16 +1749,24 @@ private fun CutRangeBar(
                 fun curScroll() = scroll.floatValue.coerceIn(0f, (durF - curVis()).coerceAtLeast(0f))
                 fun msAtX(x: Float) = curScroll() + (x / fullW) * curVis()
                 fun xAtMs(ms: Float) = ((ms - curScroll()) / curVis()) * fullW
+                val knobZone = 22.dp.toPx()
+                val knobHit = 20.dp.toPx()
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val downX = down.position.x
-                    val sxPx = xAtMs(startNow.toFloat())
-                    val exPx = xAtMs(endNow.toFloat())
+                    // 边界在视野外时把手贴在屏幕边上（夹到可见范围）
+                    val sxPx = xAtMs(startNow.toFloat()).coerceIn(0f, fullW)
+                    val exPx = xAtMs(endNow.toFloat()).coerceIn(0f, fullW)
+                    val pxPx = xAtMs(posNow.toFloat())
                     val dS = abs(downX - sxPx)
                     val dE = abs(downX - exPx)
+                    // 选区很窄时缩小把手命中区，避免一按就抓到把手
+                    val selW = (exPx - sxPx).coerceAtLeast(0f)
+                    val hit = if (selW < 64.dp.toPx()) 12.dp.toPx() else handleHit
                     var mode = when {
-                        dS <= handleHit && dS <= dE -> 1
-                        dE <= handleHit -> 2
+                        down.position.y <= knobZone && abs(downX - pxPx) <= knobHit -> 5
+                        dS <= hit && dS <= dE -> 1
+                        dE <= hit -> 2
                         else -> 3
                     }
                     var multi = false
@@ -1767,6 +1821,11 @@ private fun CutRangeBar(
                                     onPosNow(ms)
                                     ch.consume()
                                 }
+                            }
+                            5 -> {
+                                val ms = msAtX(x).toLong().coerceIn(0L, durationMs)
+                                onPosNow(ms)
+                                ch.consume()
                             }
                             4 -> {
                                 val dx = ch.positionChange().x
@@ -1830,22 +1889,37 @@ private fun CutRangeBar(
                     style = Stroke(width = stroke),
                 )
             }
-            // 两端把手：和波形一样高，压在选区边线上
+            // 两端把手：和波形一样高，压在选区边线上；出界时贴在可见边缘
             val handleW = 6.dp.toPx()
-            fun drawHandle(hx: Float) {
-                if (hx < -handleW || hx > w + handleW) return
+            fun drawHandle(rawX: Float) {
+                if (rawX < -handleW || rawX > w + handleW) {
+                    // 真实边界在视野之外 → 画一个贴在边缘的把手
+                    val edgeLeft = if (rawX < 0f) 0f else (w - handleW)
+                    drawRect(
+                        color = accent.copy(alpha = 0.85f),
+                        topLeft = Offset(edgeLeft, 0f),
+                        size = Size(handleW, h),
+                    )
+                    return
+                }
+                val left = (rawX - handleW / 2f).coerceIn(0f, (w - handleW).coerceAtLeast(0f))
                 drawRect(
                     color = accent,
-                    topLeft = Offset(hx - handleW / 2f, 0f),
+                    topLeft = Offset(left, 0f),
                     size = Size(handleW, h),
                 )
             }
             drawHandle(sx)
             drawHandle(ex)
-            // 播放位置
-            if (px >= 0f && px <= w) {
-                drawLine(Color.Black.copy(alpha = 0.35f), Offset(px, 0f), Offset(px, h), 4.dp.toPx())
-                drawLine(Color.White, Offset(px, 0f), Offset(px, h), 2.dp.toPx())
+            // 播放位置 + 顶部拖动圆点
+            if (px >= -8f && px <= w + 8f) {
+                val pxC = px.coerceIn(0f, w)
+                drawLine(Color.Black.copy(alpha = 0.35f), Offset(pxC, 0f), Offset(pxC, h), 4.dp.toPx())
+                drawLine(Color.White, Offset(pxC, 0f), Offset(pxC, h), 2.dp.toPx())
+                val knobY = 9.dp.toPx()
+                val kx = pxC.coerceIn(9.dp.toPx(), (w - 9.dp.toPx()).coerceAtLeast(9.dp.toPx()))
+                drawCircle(Color.White, 7.dp.toPx(), Offset(kx, knobY))
+                drawCircle(accent, 3.dp.toPx(), Offset(kx, knobY))
             }
         }
         if (zoomF > 1.01f) {
