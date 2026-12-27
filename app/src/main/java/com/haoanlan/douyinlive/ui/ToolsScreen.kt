@@ -643,7 +643,8 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
 
     // 切片：抽帧生成缩略图带；取不到画面就退到服务端波形
     LaunchedEffect(tool, cutUrl, cutFrameCount) {
-        if (tool != "cut" || cutUrl == null) {
+        val url = cutUrl
+        if (tool != "cut" || url == null) {
             cutFrames = emptyList()
             cutWaveform = null
             return@LaunchedEffect
@@ -651,7 +652,7 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
         cutFramesLoading = true
         cutFrames = emptyList()
         cutWaveform = null
-        val frames = loadCutFrames(cutUrl, cutFrameCount)
+        val frames = loadCutFrames(url, cutFrameCount)
         cutFrames = frames
         cutFramesLoading = false
         if (frames.isEmpty()) {
