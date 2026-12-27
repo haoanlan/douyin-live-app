@@ -109,7 +109,6 @@ fun HomeScreen(
     onTabSelected: (Int) -> Unit,
     onOpenRoom: (String) -> Unit,
     onOpenTool: (String) -> Unit,
-    onAdd: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
     val backdrop = rememberLayerBackdrop()
@@ -126,6 +125,7 @@ fun HomeScreen(
     val titles = listOf("录播tools", "队列", "处理", "文件", "我的")
     var searching by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var showAddDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(pagerState.currentPage) { onTabSelected(pagerState.currentPage) }
 
@@ -269,7 +269,7 @@ fun HomeScreen(
                                 )
                             }
                             GlassIconButton(
-                                onClick = { onAdd() },
+                                onClick = { showAddDialog = true },
                                 backdrop = backdrop,
                             ) {
                                 Image(
@@ -307,6 +307,9 @@ fun HomeScreen(
             }
             }
         }
+    }
+    if (showAddDialog) {
+        AddRoomDialog(controller = controller, onDismiss = { showAddDialog = false })
     }
 }
 

@@ -1,31 +1,26 @@
 package com.haoanlan.douyinlive.ui
 
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haoanlan.douyinlive.AppController
@@ -33,73 +28,62 @@ import com.haoanlan.douyinlive.data.ResolvedChannel
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button as MiuixButton
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.glass.GlassIconButton
-import top.yukonga.miuix.kmp.glass.GlassTopAppBar
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
-import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.theme.LocalDismissState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.window.WindowDialog
 
 @Composable
-fun AddRoomScreen(controller: AppController, onBack: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    val backdrop = rememberLayerBackdrop()
+fun AddRoomDialog(
+    controller: AppController,
+    onDismiss: () -> Unit,
+    onAdded: () -> Unit = {},
+) {
     val colors = MiuixTheme.colorScheme
-    val backIcon = MiuixIcons.Symbol.ChevronBackward.toImageVector()
-    var input by rememberSaveable { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var resolved by remember { mutableStateOf<ResolvedChannel?>(null) }
 
-    Scaffold(
-        containerColor = colors.surface,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = {
-            GlassTopAppBar(
-                title = "添加直播间",
-                expandable = false,
-                backdrop = backdrop,
-                isContentScrolled = true,
-                navigationIcon = {
-                    GlassIconButton(onClick = onBack) {
-                        Image(
-                            imageVector = backIcon,
-                            contentDescription = "返回",
-                            colorFilter = ColorFilter.tint(colors.onSurface),
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-                },
+    fun add(channel: ResolvedChannel, autoRecord: Boolean, dismiss: (() -> Unit)?) {
+        if (adding) return
+        adding = true
+        error = null
+        scope.launch {
+            val ok = controller.addRoom(channel, autoRecord = autoRecord)
+            adding = false
+            if (ok) {
+                onAdded()
+                onDismiss()
+                dismiss?.invoke()
+            } else {
+                error = controller.actionError ?: "添加失败"
+            }
+        }
+    }
+
+    WindowDialog(
+        show = true,
+        title = "添加直播间",
+        summary = null,
+        insideMargin = DpSize(22.dp, 16.dp),
+        onDismissRequest = { if (!adding) onDismiss() },
+        onDismissFinished = { if (!adding) onDismiss() },
+    ) {
+        val dismiss = LocalDismissState.current
+        Column {
+            TextField(
+                value = input,
+                onValueChange = { input = it; resolved = null; error = null },
+                label = "直播间链接或房间号",
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
             )
-        },
-    ) { paddingValues ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .layerBackdrop(backdrop),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = paddingValues.calculateTopPadding())
-                    .navigationBarsPadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                TextField(
-                    value = input,
-                    onValueChange = { input = it; resolved = null; error = null },
-                    label = "直播间链接或房间号",
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 MiuixButton(
                     onClick = {
                         if (busy || input.isBlank()) return@MiuixButton
@@ -113,79 +97,87 @@ fun AddRoomScreen(controller: AppController, onBack: () -> Unit) {
                         }
                     },
                     enabled = input.isNotBlank() && !busy,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp),
                     colors = ButtonDefaults.buttonColorsPrimary(),
-                    insideMargin = PaddingValues(vertical = 12.dp, horizontal = 16.dp),
+                    insideMargin = PaddingValues(vertical = 10.dp, horizontal = 14.dp),
                 ) {
                     Text(text = if (busy) "解析中…" else "解析", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
+                MiuixButton(
+                    onClick = { onDismiss(); dismiss?.invoke() },
+                    enabled = !adding,
+                    modifier = Modifier.height(42.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        color = colors.surfaceContainerHigh,
+                        contentColor = colors.onSurfaceContainer,
+                    ),
+                    insideMargin = PaddingValues(vertical = 10.dp, horizontal = 16.dp),
+                ) {
+                    Text(text = "取消", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
 
-                if (error != null) {
+            if (error != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = error ?: "",
+                    fontSize = 12.sp,
+                    color = colors.error,
+                    modifier = Modifier.padding(horizontal = 2.dp),
+                )
+            }
+
+            resolved?.let { channel ->
+                Spacer(Modifier.height(10.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surfaceContainerHigh)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                ) {
                     Text(
-                        text = error ?: "",
-                        fontSize = 12.sp,
-                        color = colors.error,
-                        modifier = Modifier.padding(horizontal = 4.dp),
+                        text = channel.owner.ifBlank { "未知主播" },
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurface,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "抖音 · 房间号 ${channel.channelId}",
+                        fontSize = 11.sp,
+                        color = colors.onSurfaceVariantSummary,
                     )
                 }
-
-                resolved?.let { channel ->
-                    Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
-                        Column {
-                            Text(
-                                text = channel.owner,
-                                style = MiuixTheme.textStyles.title4,
-                                color = colors.onSurface,
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = "抖音 · 房间号 ${channel.channelId}",
-                                fontSize = 12.sp,
-                                color = colors.onSurfaceVariantSummary,
-                            )
-                        }
-                    }
-                    MiuixButton(
-                        onClick = {
-                            if (busy) return@MiuixButton
-                            busy = true
-                            error = null
-                            scope.launch {
-                                val ok = controller.addRoom(channel, autoRecord = true)
-                                busy = false
-                                if (ok) onBack() else error = controller.actionError
-                            }
-                        },
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                        insideMargin = PaddingValues(vertical = 13.dp, horizontal = 16.dp),
-                    ) {
-                        Text(text = "添加（开播自动录制）", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    MiuixButton(
-                        onClick = {
-                            if (busy) return@MiuixButton
-                            busy = true
-                            error = null
-                            scope.launch {
-                                val ok = controller.addRoom(channel, autoRecord = false)
-                                busy = false
-                                if (ok) onBack() else error = controller.actionError
-                            }
-                        },
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(
-                            color = colors.tertiaryContainer,
-                            contentColor = colors.onTertiaryContainer,
-                        ),
-                        insideMargin = PaddingValues(vertical = 12.dp, horizontal = 16.dp),
-                    ) {
-                        Text(text = "仅添加，手动录制", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    }
+                Spacer(Modifier.height(10.dp))
+                MiuixButton(
+                    onClick = { add(channel, true, dismiss) },
+                    enabled = !adding,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp),
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    insideMargin = PaddingValues(vertical = 11.dp, horizontal = 14.dp),
+                ) {
+                    Text(text = if (adding) "添加中…" else "添加（开播自动录制）", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(8.dp))
+                MiuixButton(
+                    onClick = { add(channel, false, dismiss) },
+                    enabled = !adding,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        color = colors.surfaceContainerHigh,
+                        contentColor = colors.onSurfaceContainer,
+                    ),
+                    insideMargin = PaddingValues(vertical = 10.dp, horizontal = 14.dp),
+                ) {
+                    Text(text = "仅添加，手动录制", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
             }
         }
     }

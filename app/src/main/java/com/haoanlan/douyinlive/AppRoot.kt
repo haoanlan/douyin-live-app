@@ -25,7 +25,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
-import com.haoanlan.douyinlive.ui.AddRoomScreen
 import com.haoanlan.douyinlive.ui.HomeScreen
 import com.haoanlan.douyinlive.ui.LoginScreen
 import com.haoanlan.douyinlive.ui.PlayerScreen
@@ -113,7 +112,6 @@ fun AppRoot() {
                     current == "login" -> LoginScreen(controller)
                     current == "player" -> PlayerScreen(controller)
                     current == "textpreview" -> TextPreviewScreen(controller)
-                    current == "add" -> AddRoomScreen(controller, onBack = { route = "home" })
                     current.startsWith("detail:") -> {
                         val id = current.removePrefix("detail:")
                         RoomDetailScreen(
@@ -137,7 +135,6 @@ fun AppRoot() {
                         onTabSelected = { tab = it },
                         onOpenRoom = { id -> route = "detail:$id" },
                         onOpenTool = { key -> route = "tool:$key" },
-                        onAdd = { route = "add" },
                     )
                 }
             }
