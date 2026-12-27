@@ -532,7 +532,7 @@ private fun RoomsContent(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .fillParentMaxHeight(0.68f),
+                        .height(340.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                 if (q.isNotEmpty()) {

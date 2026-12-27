@@ -142,7 +142,7 @@ fun QueueContent(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .fillParentMaxHeight(0.66f),
+                        .height(360.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                 when {
