@@ -9,6 +9,8 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +18,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -37,17 +41,21 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.composables.icons.tabler.outline.R as TablerOutline
 import com.haoanlan.douyinlive.AppController
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
@@ -67,12 +75,16 @@ fun PlayerScreen(controller: AppController) {
     val backIcon = MiuixIcons.Symbol.ChevronBackward.toImageVector()
 
     val exo = remember(url) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(url))
-            prepare()
-        }
+        ExoPlayer.Builder(context)
+            .setLoadControl(fastLoadControl())
+            .build()
+            .apply {
+                setMediaItem(MediaItem.fromUri(url))
+                prepare()
+            }
     }
     var playing by remember(url) { mutableStateOf(true) }
+    var buffering by remember(url) { mutableStateOf(true) }
     var duration by remember(url) { mutableLongStateOf(0L) }
     var position by remember(url) { mutableLongStateOf(0L) }
     var scrubbing by remember(url) { mutableStateOf<Long?>(null) }
@@ -82,6 +94,7 @@ fun PlayerScreen(controller: AppController) {
     DisposableEffect(exo) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
+                buffering = playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_IDLE
                 if (playbackState == Player.STATE_ENDED) {
                     playing = false
                     scrubbing = null
@@ -112,22 +125,33 @@ fun PlayerScreen(controller: AppController) {
         containerColor = colors.surface,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            GlassTopAppBar(
-                title = controller.playerTitle.ifEmpty { "播放" },
-                expandable = false,
-                backdrop = backdrop,
-                isContentScrolled = true,
-                navigationIcon = {
-                    GlassIconButton(onClick = { controller.closePlayer() }) {
-                        Image(
-                            imageVector = backIcon,
-                            contentDescription = "返回",
-                            colorFilter = ColorFilter.tint(colors.onSurface),
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-                },
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.surface)
+                    .statusBarsPadding()
+                    .padding(start = 8.dp, end = 16.dp, top = 4.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GlassIconButton(onClick = { controller.closePlayer() }) {
+                    Image(
+                        imageVector = backIcon,
+                        contentDescription = "返回",
+                        colorFilter = ColorFilter.tint(colors.onSurface),
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = controller.playerTitle.ifEmpty { "播放" },
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         },
     ) { padding ->
         Column(
@@ -140,7 +164,10 @@ fun PlayerScreen(controller: AppController) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .clip(RoundedCornerShape(16.dp))
                     .background(Color.Black),
+                contentAlignment = Alignment.Center,
             ) {
                 AndroidView(
                     factory = { ctx ->
@@ -153,6 +180,9 @@ fun PlayerScreen(controller: AppController) {
                     update = { view -> view.player = exo },
                     modifier = Modifier.fillMaxSize(),
                 )
+                if (buffering) {
+                    CircularProgressIndicator(size = 32.dp, strokeWidth = 2.5.dp)
+                }
             }
             val maxDuration = maxOf(duration, 1L)
             val shown = (scrubbing ?: position).coerceIn(0L, maxDuration)

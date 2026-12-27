@@ -543,7 +543,12 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
     val cutPoolTarget = if (cutFrameCount > 16) 32 else 16
     val cutFrames = remember(cutFramePool, cutFrameCount) { sampleFrames(cutFramePool, cutFrameCount) }
     val cutPlayer = remember(tool) {
-        if (tool == "cut") ExoPlayer.Builder(context).build().apply { playWhenReady = false } else null
+        if (tool == "cut") {
+            ExoPlayer.Builder(context)
+                .setLoadControl(fastLoadControl())
+                .build()
+                .apply { playWhenReady = false }
+        } else null
     }
     DisposableEffect(tool) {
         onDispose { cutPlayer?.release() }
@@ -686,8 +691,11 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
     }
 
     // 切片：抽帧池（16 或 32 张）；帧数在池内取样不重新抽帧；抽不到退到服务端波形
-    LaunchedEffect(tool, cutUrl, cutPoolTarget) {
+    // 等预览视频先出画面（duration 已知）再抽帧，避免一起抢带宽导致视频迟迟不出来
+    val cutReady = cutDurationMs > 0L
+    LaunchedEffect(tool, cutUrl, cutPoolTarget, cutReady) {
         val url = cutUrl
+        if (!cutReady) return@LaunchedEffect
         if (tool != "cut" || url == null) {
             cutFramePool = emptyList()
             cutWaveform = null
