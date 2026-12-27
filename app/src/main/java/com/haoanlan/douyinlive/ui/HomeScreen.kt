@@ -133,6 +133,7 @@ fun HomeScreen(
 
     LaunchedEffect(Unit) {
         if (!controller.roomsLoaded) controller.refreshRooms(fetchLive = true)
+        controller.warmToolCaches()
         while (true) {
             delay(8000)
             controller.refreshRooms(fetchLive = false, silent = true)

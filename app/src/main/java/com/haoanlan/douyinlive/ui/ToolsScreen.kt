@@ -143,6 +143,7 @@ fun ToolsContent(
     onOpenTool: (String) -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
+    LaunchedEffect(Unit) { controller.warmToolCaches() }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         state = listState,
@@ -468,24 +469,46 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
     val multi = def?.multi ?: true
     val onlyFlv = tool == "flv"
 
+    // 用首页预热的缓存同步初始化，进页面直接显示正确选项，不再先闪“正在读取设置”
+    val cachedCfg = controller.toolConfigCache
+    val cachedFf = controller.ffPresetCache
+    val cachedDm = controller.danmuPresetCache
+    val cachedToolCfg = cachedCfg?.optJSONObject("tool")
+    val cachedHome = cachedToolCfg?.optJSONObject("home")
+    val cachedFfId = cachedHome?.optString("ffmpegPresetId")?.takeIf { id -> cachedFf?.any { it.id == id } == true }
+        ?: cachedFf?.firstOrNull()?.id
+    val cachedDmId = cachedHome?.optString("danmuPresetId")?.takeIf { id -> cachedDm?.any { it.optString("id") == id } == true }
+        ?: cachedDm?.firstOrNull()?.optString("id")
+    val cachedV2 = cachedToolCfg?.optJSONObject("video2mp4")
+    val cachedMerge = cachedToolCfg?.optJSONObject("videoMerge")
+    val cachedFlv = cachedToolCfg?.optJSONObject("flvRepair")
+    val cacheReady = when (tool) {
+        "transcode", "cut" -> cachedCfg != null && cachedFf != null && (tool != "transcode" || cachedDm != null)
+        "merge", "flv" -> cachedCfg != null
+        "sync" -> true
+        else -> false
+    }
+    val cachedSaveRadio = if (tool == "flv") cachedFlv?.optInt("saveRadio", 1) ?: 1 else cachedV2?.optInt("saveRadio", 1) ?: 1
+    val cachedSavePath = if (tool == "flv") cachedFlv?.optString("savePath", "") ?: "" else cachedV2?.optString("savePath", "") ?: ""
+
     var picked by remember { mutableStateOf(listOf<ServerFile>()) }
     var pickerOpen by remember { mutableStateOf(false) }
-    var keepFirstMeta by remember { mutableStateOf(true) }
-    var mergeXml by remember { mutableStateOf(false) }
-    var mergeSaveOrigin by remember { mutableStateOf(true) }
+    var keepFirstMeta by remember { mutableStateOf(cachedMerge?.optBoolean("keepFirstVideoMeta", true) ?: true) }
+    var mergeXml by remember { mutableStateOf(cachedMerge?.optBoolean("mergeXml", false) ?: false) }
+    var mergeSaveOrigin by remember { mutableStateOf(cachedMerge?.optBoolean("saveOriginPath", true) ?: true) }
     var mergeOutputDir by remember { mutableStateOf("") }
     var mergeOutputName by remember { mutableStateOf("") }
-    var removeOrigin by remember { mutableStateOf(false) }
-    var flvType by remember { mutableStateOf("bililive") }
-    var ffPresetOptions by remember { mutableStateOf(listOf<FFmpegPresetItem>()) }
-    var ffPresetId by remember { mutableStateOf<String?>(null) }
-    var danmuPresets by remember { mutableStateOf(listOf<JSONObject>()) }
-    var danmaPresetId by remember { mutableStateOf<String?>(null) }
-    var hotProgress by remember { mutableStateOf(false) }
-    var homeCfg by remember { mutableStateOf<JSONObject?>(null) }
-    var saveType by remember { mutableStateOf("1") }
-    var savePath by remember { mutableStateOf("") }
-    var overrideFile by remember { mutableStateOf(true) }
+    var removeOrigin by remember { mutableStateOf(cachedV2?.optBoolean("removeOrigin", false) ?: false) }
+    var flvType by remember { mutableStateOf(cachedFlv?.optString("type", "bililive")?.ifEmpty { "bililive" } ?: "bililive") }
+    var ffPresetOptions by remember { mutableStateOf(cachedFf ?: emptyList<FFmpegPresetItem>()) }
+    var ffPresetId by remember { mutableStateOf(cachedFfId) }
+    var danmuPresets by remember { mutableStateOf(cachedDm ?: emptyList<JSONObject>()) }
+    var danmaPresetId by remember { mutableStateOf(cachedDmId) }
+    var hotProgress by remember { mutableStateOf(cachedV2?.optBoolean("hotProgress", false) ?: false) }
+    var homeCfg by remember { mutableStateOf(cachedHome) }
+    var saveType by remember { mutableStateOf(cachedSaveRadio.toString()) }
+    var savePath by remember { mutableStateOf(cachedSavePath) }
+    var overrideFile by remember { mutableStateOf(cachedV2?.optBoolean("override", true) ?: true) }
     var syncType by remember { mutableStateOf("aliyunpan") }
     var driveType by remember { mutableStateOf("resource") }
     var targetPath by remember { mutableStateOf("") }
@@ -513,7 +536,7 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
     var cutWaveform by remember { mutableStateOf<FloatArray?>(null) }
     var cutAspect by remember { mutableStateOf<Float?>(null) }
     var cutPoolUrl by remember { mutableStateOf<String?>(null) }
-    var cfgLoaded by remember { mutableStateOf(false) }
+    var cfgLoaded by remember { mutableStateOf(cacheReady) }
     val cutPoolTarget = if (cutFrameCount > 16) 32 else 16
     val cutFrames = remember(cutFramePool, cutFrameCount) { sampleFrames(cutFramePool, cutFrameCount) }
     val cutPlayer = remember(tool) {
@@ -524,6 +547,7 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
     }
 
     LaunchedEffect(tool) {
+        if (cfgLoaded && tool != "upload") return@LaunchedEffect
         try {
             val cfg = withContext(Dispatchers.IO) { runCatching { Api.getConfig() }.getOrNull() }
             val toolCfg = cfg?.optJSONObject("tool")

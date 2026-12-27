@@ -83,6 +83,28 @@ class AppController(private val app: Application) {
     var globalConfigSaving by mutableStateOf(false)
         private set
     var globalConfigError by mutableStateOf<String?>(null)
+    /** 工具页预热缓存：进入工具页时同步出选项，不用等网络 */
+    var toolConfigCache by mutableStateOf<JSONObject?>(null)
+        private set
+    var ffPresetCache by mutableStateOf<List<com.haoanlan.douyinlive.net.FFmpegPresetItem>?>(null)
+        private set
+    var danmuPresetCache by mutableStateOf<List<JSONObject>?>(null)
+        private set
+
+    suspend fun warmToolCaches(force: Boolean = false) {
+        if (!force && toolConfigCache != null && ffPresetCache != null && danmuPresetCache != null) return
+        try {
+            val cfg = withContext(Dispatchers.IO) { Api.getConfig() }
+            val ff = withContext(Dispatchers.IO) { Api.ffmpegPresetOptions() }
+            val dm = withContext(Dispatchers.IO) { Api.danmuPresets() }
+            toolConfigCache = cfg
+            ffPresetCache = ff
+            danmuPresetCache = dm
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
 
     val appVersion: String = runCatching {
         app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: ""
@@ -372,6 +394,9 @@ class AppController(private val app: Application) {
         globalConfig = null
         globalConfigError = null
         globalConfigLoading = false
+        toolConfigCache = null
+        ffPresetCache = null
+        danmuPresetCache = null
         listError = null
         tasksError = null
         actionError = null
@@ -409,6 +434,7 @@ class AppController(private val app: Application) {
         serverStatus = serverStatus + (id to (!v.isNullOrEmpty()))
         lastPingAt = 0
         refreshRooms(true)
+        warmToolCaches()
         return@withContext null
     }
 
@@ -492,6 +518,7 @@ class AppController(private val app: Application) {
         try {
             withContext(Dispatchers.IO) { Api.putConfig(config) }
             globalConfig = config
+            toolConfigCache = config
             return null
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
