@@ -354,10 +354,10 @@ class AppController(private val app: Application) {
         prefs.edit()
             .putString("server", p.url)
             .putString("passkey", p.passkey)
-            .putString("version", v.take(60))
+            .putString("version", v?.take(60) ?: p.version)
             .putString("active_server_id", id)
             .apply()
-        serverStatus = serverStatus + (id to true)
+        serverStatus = serverStatus + (id to (!v.isNullOrEmpty()))
         refreshRooms(true)
         return null
     }
