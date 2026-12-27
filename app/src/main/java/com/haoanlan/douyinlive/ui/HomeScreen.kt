@@ -392,32 +392,35 @@ private fun RoomsContent(
             val fg = if (recording > 0) Color.White else colors.onSurface
             val subFg = fg.copy(alpha = 0.68f)
             val accent = if (recording > 0) Color.White else colors.primary
-            // 按字体度量把各数值的“字形底边”对齐：底部对齐后补 descent 差值
+            // 按字体度量把各数值的“字形底边”对齐（右侧保留两行：可用 / 共 N GB）
             val measurer = rememberTextMeasurer()
             val density = LocalDensity.current
             val bigStyle = TextStyle(fontSize = 40.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold)
-            val descentBig = remember(measurer) {
-                val m = measurer.measure("0", bigStyle)
-                m.getLineBottom(0) - m.getLineBaseline(0)
-            }
-            fun baselinePad(style: TextStyle): Dp {
-                val m = measurer.measure("0", style)
-                val d = m.getLineBottom(0) - m.getLineBaseline(0)
-                return with(density) { (descentBig - d).coerceAtLeast(0f).toDp() }
-            }
-            val pad13 = baselinePad(TextStyle(fontSize = 13.sp))
-            val pad24 = baselinePad(TextStyle(fontSize = 24.sp, lineHeight = 26.sp))
-            val pad12 = baselinePad(TextStyle(fontSize = 12.sp))
-            val pad15 = baselinePad(TextStyle(fontSize = 15.sp))
-            val ringPad = with(density) { descentBig.toDp() }
-            val diskText = buildAnnotatedString {
-                append(disk?.let { String.format(Locale.US, "%.1f GB", it.freeGb) } ?: "—")
-                if (disk != null) {
-                    withStyle(SpanStyle(fontSize = 10.sp, color = subFg)) {
-                        append(" / " + String.format(Locale.US, "%.0f GB", disk?.totalGb ?: 0.0))
-                    }
-                }
-            }
+            val style15 = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            val style10 = TextStyle(fontSize = 10.sp)
+            val mBig = remember(measurer) { measurer.measure("0", bigStyle) }
+            val m13 = remember(measurer) { measurer.measure("0", TextStyle(fontSize = 13.sp)) }
+            val m24 = remember(measurer) { measurer.measure("0", TextStyle(fontSize = 24.sp, lineHeight = 26.sp)) }
+            val m12 = remember(measurer) { measurer.measure("0", TextStyle(fontSize = 12.sp)) }
+            val m15 = remember(measurer) { measurer.measure("34.1 GB", style15) }
+            val m10 = remember(measurer) { measurer.measure("共 80 GB", style10) }
+            fun descOf(m: androidx.compose.ui.text.TextLayoutResult) = m.getLineBottom(0) - m.getLineBaseline(0)
+            val dBig = descOf(mBig)
+            val d13 = descOf(m13)
+            val d24 = descOf(m24)
+            val d12 = descOf(m12)
+            val d15 = descOf(m15)
+            val d10 = descOf(m10)
+            // 右列两行：从第一行基线到 Column 底部的距离
+            val bCol = d15 + m10.size.height
+            val baseB = maxOf(dBig, d13, d24, d12, bCol)
+            fun baselinePad(b: Float): Dp = with(density) { (baseB - b).coerceAtLeast(0f).toDp() }
+            val padBig = baselinePad(dBig)
+            val pad13 = baselinePad(d13)
+            val pad24 = baselinePad(d24)
+            val pad12 = baselinePad(d12)
+            val padCol = baselinePad(bCol)
+            val padRing = baselinePad(bCol) // 环底边与右列第二行底边对齐
             Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
                 Column(
                     modifier = Modifier
@@ -477,6 +480,7 @@ private fun RoomsContent(
                                 lineHeight = 42.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = fg,
+                                modifier = Modifier.padding(bottom = padBig),
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
@@ -511,25 +515,32 @@ private fun RoomsContent(
                             modifier = Modifier.weight(1.4f),
                             verticalAlignment = Alignment.Bottom,
                         ) {
-                            Box(modifier = Modifier.padding(bottom = ringPad)) {
+                            Box(modifier = Modifier.padding(bottom = padRing)) {
                                 DiskRing(
                                     fraction = (disk?.usedFraction ?: 0.0).toFloat(),
                                     color = if (diskLow) Color(0xFFEF4444) else accent,
                                     trackColor = accent.copy(alpha = 0.22f),
                                     centerText = disk?.let { "${it.usedPercentage.toInt()}%" } ?: "—",
                                     centerColor = fg,
-                                    diameter = 44.dp,
+                                    diameter = 42.dp,
                                 )
                             }
                             Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = diskText,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (diskLow) Color(0xFFEF4444) else fg,
-                                maxLines = 1,
-                                modifier = Modifier.padding(bottom = pad15),
-                            )
+                            Column(modifier = Modifier.padding(bottom = padCol)) {
+                                Text(
+                                    text = disk?.let { String.format(Locale.US, "%.1f GB", it.freeGb) } ?: "—",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (diskLow) Color(0xFFEF4444) else fg,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    text = disk?.let { String.format(Locale.US, "共 %.0f GB", it.totalGb) } ?: "",
+                                    fontSize = 10.sp,
+                                    color = subFg,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }

@@ -1,5 +1,7 @@
 package com.haoanlan.douyinlive.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -9,6 +11,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -78,6 +83,13 @@ fun MineContent(
     var deleting by remember { mutableStateOf<ServerProfile?>(null) }
     var switching by remember { mutableStateOf<String?>(null) }
     var toast by remember { mutableStateOf<String?>(null) }
+    val spin = rememberInfiniteTransition(label = "detectSpin")
+    val spinAngle by spin.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(800, easing = LinearEasing), RepeatMode.Restart),
+        label = "spinAngle",
+    )
 
     LaunchedEffect(controller.servers.size, controller.activeServerId) {
         controller.pingServers()
@@ -109,7 +121,10 @@ fun MineContent(
                             .clip(RoundedCornerShape(11.dp))
                             .background(colors.primary.copy(alpha = 0.10f))
                             .clickable(enabled = !controller.serverChecking) {
-                                scope.launch { controller.pingServers(force = true) }
+                                scope.launch {
+                                    controller.pingServers(force = true)
+                                    toast = "服务器状态已更新"
+                                }
                             }
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -117,8 +132,12 @@ fun MineContent(
                         Image(
                             painter = painterResource(TablerOutline.drawable.tabler_ic_refresh_outline),
                             contentDescription = null,
-                            colorFilter = ColorFilter.tint(colors.primary),
-                            modifier = Modifier.size(13.dp),
+                            colorFilter = ColorFilter.tint(
+                                if (controller.serverChecking) colors.primary.copy(alpha = 0.45f) else colors.primary
+                            ),
+                            modifier = Modifier
+                                .size(13.dp)
+                                .rotate(if (controller.serverChecking) spinAngle else 0f),
                         )
                         Spacer(Modifier.width(3.dp))
                         Text(
@@ -236,23 +255,37 @@ fun MineContent(
                         color = colors.onSurfaceVariantSummary,
                         modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
                     )
-                    Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
-                        Column(modifier = Modifier.padding(vertical = 2.dp)) {
-                            others.forEachIndexed { idx, p ->
-                                val status = controller.serverStatus[p.id]
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .clickable(enabled = switching == null) {
-                                            switching = p.id
-                                            scope.launch {
-                                                val err = controller.switchServer(p.id)
-                                                switching = null
-                                                if (err != null) toast = err
-                                            }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        others.forEach { p ->
+                            val status = controller.serverStatus[p.id]
+                            val interaction = remember { MutableInteractionSource() }
+                            val pressed by interaction.collectIsPressedAsState()
+                            val rowBg by animateColorAsState(
+                                targetValue = if (pressed) colors.primary.copy(alpha = 0.08f) else colors.surface,
+                                animationSpec = tween(120),
+                                label = "serverRowBg",
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(rowBg)
+                                    .clickable(
+                                        enabled = switching == null,
+                                        interactionSource = interaction,
+                                        indication = null,
+                                    ) {
+                                        switching = p.id
+                                        scope.launch {
+                                            val err = controller.switchServer(p.id)
+                                            switching = null
+                                            if (err != null) toast = err
                                         }
-                                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Box(
@@ -308,16 +341,6 @@ fun MineContent(
                                     }
                                     SmallIconAction(TablerOutline.drawable.tabler_ic_pencil_outline, "重命名") { renaming = p }
                                     SmallIconAction(TablerOutline.drawable.tabler_ic_trash_outline, "删除") { deleting = p }
-                                }
-                                if (idx != others.lastIndex) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 14.dp)
-                                            .padding(start = 32.dp)
-                                            .height(1.dp)
-                                            .background(colors.surfaceContainerHigh),
-                                    )
                                 }
                             }
                         }
