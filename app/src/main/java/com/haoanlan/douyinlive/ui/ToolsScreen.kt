@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -522,23 +523,36 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                                     modifier = Modifier.weight(1f),
                                 )
                                 Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = "移除",
-                                    fontSize = 12.sp,
-                                    color = colors.onSurfaceVariantSummary,
+                                Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable { picked = picked - f }
-                                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                                )
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.surfaceContainerHigh)
+                                        .clickable { picked = picked - f },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Image(
+                                        painter = painterResource(TablerOutline.drawable.tabler_ic_x_outline),
+                                        contentDescription = "移除",
+                                        colorFilter = ColorFilter.tint(colors.onSurfaceVariantSummary),
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                }
                             }
                         }
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "输出位置：源文件所在文件夹",
-                            fontSize = 11.sp,
-                            color = colors.onSurfaceVariantSummary,
-                        )
+                        val outputHint: String? = when (tool) {
+                            "merge" -> "输出到首个视频所在文件夹，不删除原始文件"
+                            "transcode", "flv", "cut" -> "输出到源文件所在文件夹"
+                            else -> null
+                        }
+                        if (outputHint != null) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = outputHint,
+                                fontSize = 11.sp,
+                                color = colors.onSurfaceVariantSummary,
+                            )
+                        }
                     }
                 }
             }
@@ -640,9 +654,15 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                             TextField(
                                 value = targetPath,
                                 onValueChange = { targetPath = it },
-                                label = "目标路径（留空用网盘默认位置）",
+                                label = "目标路径",
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "留空则上传到网盘默认位置",
+                                fontSize = 11.sp,
+                                color = colors.onSurfaceVariantSummary,
                             )
                             RowDivider()
                             SwitchRow(
@@ -906,9 +926,14 @@ private fun FilePickerDialog(
                                     .padding(vertical = 9.dp, horizontal = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(text = "📁", fontSize = 13.sp)
-                                Spacer(Modifier.width(6.dp))
-                                Text(text = f.name, fontSize = 13.sp, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Image(
+                                    painter = painterResource(TablerOutline.drawable.tabler_ic_folder_outline),
+                                    contentDescription = null,
+                                    colorFilter = ColorFilter.tint(colors.primary.copy(alpha = 0.8f)),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(text = f.name, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             }
                         } else {
                             val index = selected.indexOfFirst { it.path == f.path }
@@ -928,17 +953,25 @@ private fun FilePickerDialog(
                                     .padding(vertical = 9.dp, horizontal = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                if (isSel) {
-                                    Text(
-                                        text = if (multi) "${index + 1}" else "✓",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = colors.primary,
-                                        modifier = Modifier.width(18.dp),
-                                    )
-                                } else {
-                                    Spacer(Modifier.width(18.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (isSel) colors.primary else colors.surfaceContainerHigh
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (isSel) {
+                                        Text(
+                                            text = if (multi) "${index + 1}" else "✓",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = colors.onPrimary,
+                                        )
+                                    }
                                 }
+                                Spacer(Modifier.width(10.dp))
                                 Text(
                                     text = f.name,
                                     fontSize = 12.sp,

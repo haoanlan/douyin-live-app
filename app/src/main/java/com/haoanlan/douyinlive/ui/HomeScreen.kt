@@ -342,30 +342,14 @@ private fun RoomsContent(
     val diskLow = disk != null && disk.freeGb < 15.0
 
     val ptrState = rememberPullToRefreshState()
-    var pullProgress by remember { mutableFloatStateOf(0f) }
-    var trackPull by remember { mutableStateOf(true) }
-    val refreshState = ptrState.refreshState
     val topInset = contentPadding.calculateTopPadding()
-    // 刷新中/刚刷新完：忽略库回报的进度（含收起动画），避免「正在刷新」与「下拉刷新」文字重叠闪一下
-    LaunchedEffect(controller.refreshing) {
-        if (controller.refreshing) {
-            trackPull = false
-            pullProgress = 0f
-        } else {
-            delay(450)
-            pullProgress = 0f
-            trackPull = true
-        }
-    }
     Box(modifier = Modifier.fillMaxSize()) {
     PullToRefresh(
         isRefreshing = controller.refreshing,
         onRefresh = { scope.launch { controller.refreshRooms(true) } },
         pullToRefreshState = ptrState,
-        refreshTexts = listOf("", "", "", ""),
-        color = Color.Transparent,
-        circleSize = 0.dp,
-        onPullProgress = { if (trackPull) pullProgress = it },
+        refreshTexts = listOf("下拉刷新", "松开刷新", "正在刷新…", "刷新完成"),
+        color = colors.primary,
         contentPadding = PaddingValues(top = topInset),
         modifier = Modifier.fillMaxSize(),
     ) {
@@ -571,21 +555,6 @@ private fun RoomsContent(
             }
         }
     }
-    }
-    // 下拉刷新指示器：画在下拉出来的空白处（表头下方）
-    val showIndicator = controller.refreshing ||
-        refreshState == RefreshState.Pulling ||
-        refreshState == RefreshState.ThresholdReached ||
-        refreshState == RefreshState.Refreshing
-    if (showIndicator) {
-        PullIndicator(
-            progress = pullProgress,
-            refreshing = controller.refreshing || refreshState == RefreshState.Refreshing,
-            thresholdReached = refreshState == RefreshState.ThresholdReached,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = topInset + 10.dp),
-        )
     }
     }
 }
@@ -804,62 +773,5 @@ private fun RoomCard(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun PullIndicator(
-    progress: Float,
-    refreshing: Boolean,
-    thresholdReached: Boolean = false,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MiuixTheme.colorScheme
-    val transition = rememberInfiniteTransition(label = "pull")
-    val angle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "angle",
-    )
-    Row(
-        modifier = modifier
-            .width(96.dp)
-            .height(20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Canvas(modifier = Modifier.size(14.dp)) {
-            val stroke = 1.8.dp.toPx()
-            if (refreshing) {
-                drawArc(
-                    color = colors.primary,
-                    startAngle = angle,
-                    sweepAngle = 280f,
-                    useCenter = false,
-                    style = Stroke(width = stroke, cap = StrokeCap.Round),
-                )
-            } else {
-                drawArc(
-                    color = colors.primary,
-                    startAngle = -90f,
-                    sweepAngle = (progress.coerceIn(0f, 1f) * 320f).coerceAtLeast(30f),
-                    useCenter = false,
-                    style = Stroke(width = stroke, cap = StrokeCap.Round),
-                )
-            }
-        }
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = when {
-                refreshing -> "正在刷新…"
-                thresholdReached || progress >= 0.25f -> "松开刷新"
-                else -> "下拉刷新"
-            },
-            fontSize = 11.sp,
-            color = colors.primary,
-        )
     }
 }
