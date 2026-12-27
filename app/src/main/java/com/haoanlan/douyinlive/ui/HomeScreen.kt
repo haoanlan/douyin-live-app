@@ -414,7 +414,7 @@ private fun RoomsContent(
                 append(disk?.let { String.format(Locale.US, "%.1f GB", it.freeGb) } ?: "—")
                 if (disk != null) {
                     withStyle(SpanStyle(fontSize = 10.sp, color = subFg)) {
-                        append(" / " + String.format(Locale.US, "%.0f GB", it.totalGb))
+                        append(" / " + String.format(Locale.US, "%.0f GB", disk?.totalGb ?: 0.0))
                     }
                 }
             }
