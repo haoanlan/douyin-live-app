@@ -150,6 +150,15 @@ class AppController(private val app: Application) {
             throw e
         } catch (_: Exception) {
         }
+        try {
+            // 预取根目录，文件选择器第一次打开也不闪“正在读取”
+            if (dirCache[null] == null) {
+                dirCache[null] = withContext(Dispatchers.IO) { Api.listFiles(null) }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
     }
 
     suspend fun prefetchRoomSettings(id: String) {
@@ -681,15 +690,7 @@ class AppController(private val app: Application) {
             }
             try {
                 val list2 = withContext(Dispatchers.IO) { Api.listTasks() }
-                tasks = list2.sortedBy {
-                    when {
-                        it.isRunning -> 0
-                        it.isPaused -> 1
-                        it.isPending -> 2
-                        it.isError -> 3
-                        else -> 4
-                    }
-                }
+                tasks = sortTasks(list2)
                 tasksLoaded = true
             } catch (_: Exception) {
             }
@@ -869,11 +870,9 @@ class AppController(private val app: Application) {
         return if (url.contains("/100x100/")) url.replace("/100x100/", "/720x720/") else url
     }
 
-    suspend fun refreshTasks(silent: Boolean = true) {
-        if (!silent) tasksError = null
-        try {
-            val list = withContext(Dispatchers.IO) { Api.listTasks() }
-            tasks = list.sortedBy {
+    private fun sortTasks(list: List<QueueTaskItem>): List<QueueTaskItem> =
+        list.sortedWith(
+            compareBy<QueueTaskItem> {
                 when {
                     it.isRunning -> 0
                     it.isPaused -> 1
@@ -881,7 +880,14 @@ class AppController(private val app: Application) {
                     it.isError -> 3
                     else -> 4
                 }
-            }
+            }.thenByDescending { it.startTimeMs ?: 0L }
+        )
+
+    suspend fun refreshTasks(silent: Boolean = true) {
+        if (!silent) tasksError = null
+        try {
+            val list = withContext(Dispatchers.IO) { Api.listTasks() }
+            tasks = sortTasks(list)
             tasksLoaded = true
             tasksError = null
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -935,6 +941,7 @@ class AppController(private val app: Application) {
         selectedPaths = emptySet()
         try {
             val listing = withContext(Dispatchers.IO) { Api.listFiles(path) }
+            dirCache[path] = listing
             fileListing = listing
         } catch (e: kotlinx.coroutines.CancellationException) {
      throw e
@@ -950,6 +957,7 @@ class AppController(private val app: Application) {
         val keepSelect = filesSelectMode
         try {
             val listing = withContext(Dispatchers.IO) { Api.listFiles(path) }
+            dirCache[path] = listing
             fileListing = listing
             filesError = null
             if (!keepSelect) selectedPaths = emptySet()

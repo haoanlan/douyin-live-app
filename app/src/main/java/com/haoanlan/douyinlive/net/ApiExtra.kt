@@ -292,20 +292,27 @@ fun Api.flvRepairFile(
 fun Api.danmuPresets(): List<JSONObject> = objList("/preset/danmu")
 
 /** 切片：ffmpegOptions 必须是完整视频预设（含 encoder），只给 ss/to 会报「未知的编码器: undefined」 */
-fun Api.cutVideo(input: String, output: String, ffmpegOptions: JSONObject): String =
-    postTask(
+fun Api.cutVideo(
+    input: String,
+    output: String,
+    ffmpegOptions: JSONObject,
+    saveType: Int = 1,
+    savePath: String? = null,
+    override: Boolean = true,
+): String {
+    val opts = JSONObject()
+        .put("saveType", saveType)
+        .put("override", override)
+    if (saveType == 2 && !savePath.isNullOrBlank()) opts.put("savePath", savePath)
+    return postTask(
         "/task/cut",
         JSONObject()
             .put("files", JSONObject().put("videoFilePath", input))
             .put("output", output)
             .put("ffmpegOptions", ffmpegOptions)
-            .put(
-                "options",
-                JSONObject()
-                    .put("saveType", 1)
-                    .put("override", true)
-            )
+            .put("options", opts)
     )
+}
 
 fun Api.syncFile(file: String, type: String, targetPath: String, aliyunpanDriveType: String?, removeOrigin: Boolean): String {
     val body = JSONObject()

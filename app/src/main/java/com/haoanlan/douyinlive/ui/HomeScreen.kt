@@ -2,6 +2,8 @@ package com.haoanlan.douyinlive.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.expandVertically
@@ -342,6 +344,8 @@ private fun RoomsContent(
     }
     val recording = controller.rooms.count { it.isRecording }
     val activeTasks = controller.tasks.filter { it.isActive }
+    val recordingAnim by animateIntAsState(targetValue = recording, animationSpec = tween(500), label = "recordingCount")
+    val tasksAnim by animateIntAsState(targetValue = activeTasks.size, animationSpec = tween(500), label = "activeTaskCount")
     val runningTasks = controller.tasks.count { it.isRunning }
     val pendingTasks = controller.tasks.count { it.isPending }
     val disk = controller.diskSpace
@@ -432,7 +436,7 @@ private fun RoomsContent(
                             verticalAlignment = Alignment.Bottom,
                         ) {
                             Text(
-                                text = "$recording",
+                                text = "$recordingAnim",
                                 fontSize = 40.sp,
                                 lineHeight = 42.sp,
                                 fontWeight = FontWeight.Bold,
@@ -452,7 +456,7 @@ private fun RoomsContent(
                             verticalAlignment = Alignment.Bottom,
                         ) {
                             Text(
-                                text = "${activeTasks.size}",
+                                text = "$tasksAnim",
                                 fontSize = 24.sp,
                                 lineHeight = 26.sp,
                                 fontWeight = FontWeight.Bold,
@@ -522,31 +526,39 @@ private fun RoomsContent(
             )
         }
         if (shownRooms.isEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(340.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                if (q.isNotEmpty()) {
-                    EmptyState(
-                        iconRes = TablerOutline.drawable.tabler_ic_search_outline,
-                        title = "没有匹配「$q」的直播间",
-                        subtitle = "试试搜主播名、备注或房间号",
-                    )
-                } else if (controller.roomsLoaded) {
-                    EmptyState(
-                        iconRes = TablerOutline.drawable.tabler_ic_video_off_outline,
-                        title = "还没有直播间",
-                        subtitle = "点右上角的 + 添加抖音直播间，添加后会自动检查开播",
-                    )
-                } else {
-                    EmptyState(
-                        iconRes = TablerOutline.drawable.tabler_ic_video_outline,
-                        title = "正在加载直播间…",
-                    )
+            if (q.isEmpty() && !controller.roomsLoaded) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        repeat(2) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Box(Modifier.weight(1f)) { RoomSkeletonCard() }
+                                Box(Modifier.weight(1f)) { RoomSkeletonCard() }
+                            }
+                        }
+                    }
                 }
+            } else {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(340.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (q.isNotEmpty()) {
+                            EmptyState(
+                                iconRes = TablerOutline.drawable.tabler_ic_search_outline,
+                                title = "没有匹配「$q」的直播间",
+                                subtitle = "试试搜主播名、备注或房间号",
+                            )
+                        } else {
+                            EmptyState(
+                                iconRes = TablerOutline.drawable.tabler_ic_video_off_outline,
+                                title = "还没有直播间",
+                                subtitle = "点右上角的 + 添加抖音直播间，添加后会自动检查开播",
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -564,6 +576,11 @@ private fun DiskRing(
     centerColor: Color,
     diameter: Dp = 58.dp,
 ) {
+    val frac by animateFloatAsState(
+        targetValue = fraction.coerceIn(0f, 1f),
+        animationSpec = tween(600),
+        label = "diskRing",
+    )
     Box(modifier = Modifier.size(diameter), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val strokeWidth = 6.dp.toPx()
@@ -581,7 +598,7 @@ private fun DiskRing(
             drawArc(
                 color = color,
                 startAngle = -90f,
-                sweepAngle = 360f * fraction.coerceIn(0f, 1f),
+                sweepAngle = 360f * frac,
                 useCenter = false,
                 topLeft = Offset(inset, inset),
                 size = arcSize,
@@ -769,5 +786,43 @@ private fun RoomCard(
                 )
             }
         }
+    }
+}
+
+
+@Composable
+private fun RoomSkeletonCard() {
+    val colors = MiuixTheme.colorScheme
+    val transition = rememberInfiniteTransition(label = "roomSkeleton")
+    val alpha by transition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 0.8f,
+        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+        label = "skeletonAlpha",
+    )
+    Column {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 10f)
+                .clip(RoundedCornerShape(16.dp))
+                .background(colors.surfaceContainerHigh.copy(alpha = alpha)),
+        )
+        Spacer(Modifier.height(8.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.62f)
+                .height(12.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(colors.surfaceContainerHigh.copy(alpha = alpha)),
+        )
+        Spacer(Modifier.height(6.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.42f)
+                .height(10.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(colors.surfaceContainerHigh.copy(alpha = alpha)),
+        )
     }
 }

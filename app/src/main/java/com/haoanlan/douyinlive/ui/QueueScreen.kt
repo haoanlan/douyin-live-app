@@ -1,5 +1,7 @@
 package com.haoanlan.douyinlive.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -302,6 +304,16 @@ private fun taskTypeLabel(type: String): String = when {
 @Composable
 private fun TaskCard(task: QueueTaskItem, busy: Boolean, onAction: (String) -> Unit) {
     val colors = MiuixTheme.colorScheme
+    val progressAnim by animateFloatAsState(
+        targetValue = task.effectiveProgress.toFloat().coerceIn(0f, 100f),
+        animationSpec = tween(600),
+        label = "taskProgress",
+    )
+    val labelAnim by animateFloatAsState(
+        targetValue = task.effectiveProgress.toFloat().coerceIn(0f, 100f),
+        animationSpec = tween(600),
+        label = "taskPercent",
+    )
     val stateColor = when {
         task.isRunning -> colors.primary
         task.isPaused -> Color(0xFFF59E0B)
@@ -338,7 +350,7 @@ private fun TaskCard(task: QueueTaskItem, busy: Boolean, onAction: (String) -> U
                 if (task.percentLabel.isNotEmpty()) {
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = task.percentLabel,
+                        text = String.format(java.util.Locale.US, "%.0f%%", labelAnim),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = stateColor,
@@ -395,7 +407,7 @@ private fun TaskCard(task: QueueTaskItem, busy: Boolean, onAction: (String) -> U
                 ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth((task.effectiveProgress / 100.0).toFloat().coerceIn(0f, 1f))
+                            .fillMaxWidth((progressAnim / 100f).coerceIn(0f, 1f))
                             .height(4.dp)
                             .background(stateColor),
                     )

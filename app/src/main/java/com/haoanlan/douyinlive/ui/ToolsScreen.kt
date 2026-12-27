@@ -6,6 +6,10 @@ import android.media.MediaMetadataRetriever
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +30,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -40,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -59,6 +65,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -107,6 +114,7 @@ import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Button as MiuixButton
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
@@ -488,6 +496,7 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
     val cachedV2 = cachedToolCfg?.optJSONObject("video2mp4")
     val cachedMerge = cachedToolCfg?.optJSONObject("videoMerge")
     val cachedFlv = cachedToolCfg?.optJSONObject("flvRepair")
+    val cachedCut = cachedToolCfg?.optJSONObject("videoCut")
     val cachedUsers = controller.biliUsersCache
     val cachedVideoPresets = controller.videoPresetsCache
     val cacheReady = when (tool) {
@@ -543,6 +552,14 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
     var cutWaveformUrl by remember { mutableStateOf<String?>(null) }
     var cutWaveformLoading by remember { mutableStateOf(false) }
     var cutAspect by remember { mutableStateOf<Float?>(null) }
+    var cutFileName by remember { mutableStateOf("") }
+    var cutSaveType by remember { mutableStateOf((cachedCut?.optInt("saveRadio", 1) ?: 1).toString()) }
+    var cutSavePath by remember {
+        mutableStateOf(
+            cachedCut?.optString("savePath", "")?.takeUnless { it.startsWith(".\\") || it.startsWith("./") } ?: ""
+        )
+    }
+    var cutOverride by remember { mutableStateOf(cachedCut?.optBoolean("override", true) ?: true) }
     var cfgLoaded by remember { mutableStateOf(cacheReady) }
     val cutPlayer = remember(tool) {
         if (tool == "cut") {
@@ -572,6 +589,14 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                     } else {
                         home?.optString("ffmpegPresetId")?.takeIf { id -> fp.any { it.id == id } }
                             ?: fp.firstOrNull()?.id
+                    }
+                    if (tool == "cut") {
+                        toolCfg?.optJSONObject("videoCut")?.let { v ->
+                            cutSaveType = v.optInt("saveRadio", 1).toString()
+                            cutSavePath = v.optString("savePath", "")
+                                .takeUnless { it.startsWith(".\\") || it.startsWith("./") } ?: ""
+                            cutOverride = v.optBoolean("override", true)
+                        }
                     }
                     if (tool == "transcode") {
                         val dp = withContext(Dispatchers.IO) { Api.danmuPresets() }
@@ -639,6 +664,7 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
             cutPlayer?.clearMediaItems()
             return@LaunchedEffect
         }
+        cutFileName = baseName(f.path) + "-cut"
         cutLoading = true
         val url = try {
             withContext(Dispatchers.IO) { Api.applyVideoId(f.path) }
@@ -717,7 +743,7 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
         val path = picked.firstOrNull()?.path ?: return@LaunchedEffect
         cutWaveformLoading = true
         val peaks = withContext(Dispatchers.IO) { runCatching { Api.extractPeaks(path) }.getOrNull() }
-        cutWaveform = peaks?.let { downsamplePeaks(it, 200) }
+        cutWaveform = peaks?.let { downsamplePeaks(it, 1400) }
         cutWaveformUrl = url
         cutWaveformLoading = false
     }
@@ -744,6 +770,16 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
             if (cutEndMs <= cutStartMs) {
                 resultOk = false
                 resultMsg = "结束时间要大于开始时间"
+                return
+            }
+            if (cutFileName.isBlank()) {
+                resultOk = false
+                resultMsg = "请填写输出文件名"
+                return
+            }
+            if (cutSaveType == "2" && cutSavePath.isBlank()) {
+                resultOk = false
+                resultMsg = "请填写保存目录"
                 return
             }
         }
@@ -838,7 +874,17 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                             val ff = JSONObject(preset.toString())
                                 .put("ss", String.format(Locale.US, "%.3f", cutStartMs / 1000.0))
                                 .put("to", String.format(Locale.US, "%.3f", cutEndMs / 1000.0))
-                            Api.cutVideo(first.path, baseName(first.path) + "-cut.mp4", ff)
+                            val outName = cutFileName.trim().let {
+                                if (it.lowercase().endsWith(".mp4")) it else "$it.mp4"
+                            }
+                            Api.cutVideo(
+                                first.path,
+                                outName,
+                                ff,
+                                cutSaveType.toInt(),
+                                if (cutSaveType == "2") cutSavePath.trim() else null,
+                                cutOverride,
+                            )
                         }
                         "sync" -> picked.forEach { f ->
                             Api.syncFile(
@@ -958,7 +1004,7 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                     "merge" -> "开始合并"
                     "transcode" -> "开始转码"
                     "flv" -> "开始修复"
-                    "cut" -> "开始切片"
+                    "cut" -> "导出"
                     "sync" -> "开始上传"
                     else -> "开始上传"
                 }
@@ -1110,11 +1156,11 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                 if (tool == "cut" && picked.isNotEmpty()) {
                     Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
                         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                            // 高度固定：比例确定前后下方元素都不动；拿到真实宽高比就按比例居中
+                            // 高度固定 300dp：比例确定前后下方元素都不动；拿到真实比例按比例居中显示
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(210.dp),
+                                    .height(300.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 BoxWithConstraints(
@@ -1122,18 +1168,28 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     val a = cutAspect?.coerceIn(0.35f, 3f)
-                                    val boxH = maxHeight
-                                    val boxW = when {
-                                        a == null -> maxWidth
-                                        a >= 1f -> minOf(maxWidth, maxHeight * a)
-                                        else -> maxHeight * a
+                                    val boxW: Dp
+                                    val boxH: Dp
+                                    when {
+                                        a == null -> {
+                                            boxW = maxWidth
+                                            boxH = maxHeight
+                                        }
+                                        a >= 1f -> {
+                                            boxW = maxWidth
+                                            boxH = (maxWidth / a).coerceAtMost(maxHeight)
+                                        }
+                                        else -> {
+                                            boxW = (maxHeight * a).coerceAtMost(maxWidth)
+                                            boxH = maxHeight
+                                        }
                                     }
                                     Box(
                                         modifier = Modifier
                                             .size(boxW, boxH)
                                             .clip(RoundedCornerShape(14.dp))
-                                            .background(if (cutUrl == null) colors.surfaceContainerHigh else Color.Black)
-                                            .clickable(enabled = cutUrl != null) {
+                                            .background(if (a == null) Color.Transparent else Color.Black)
+                                            .clickable(enabled = cutUrl != null && a != null) {
                                                 if (cutUrl != null) cutPlaying = !cutPlaying
                                             },
                                         contentAlignment = Alignment.Center,
@@ -1191,18 +1247,24 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                                                 )
                                             }
                                         }
-                                        if (cutAspect == null) {
+                                        if (a == null) {
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxSize()
-                                                    .background(if (cutUrl == null) Color.Transparent else Color.Black.copy(alpha = 0.6f)),
+                                                    .background(if (cutUrl == null) Color.Transparent else colors.surface),
                                                 contentAlignment = Alignment.Center,
                                             ) {
-                                                Text(
-                                                    text = cutError ?: "正在加载预览…",
-                                                    fontSize = 12.sp,
-                                                    color = if (cutError != null) colors.error else if (cutUrl == null) colors.onSurfaceVariantSummary else Color.White.copy(alpha = 0.85f),
-                                                )
+                                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                    if (cutError == null && cutUrl != null) {
+                                                        CircularProgressIndicator(size = 26.dp, strokeWidth = 2.5.dp)
+                                                        Spacer(Modifier.height(8.dp))
+                                                    }
+                                                    Text(
+                                                        text = cutError ?: "正在加载预览…",
+                                                        fontSize = 12.sp,
+                                                        color = if (cutError != null) colors.error else colors.onSurfaceVariantSummary,
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -1336,6 +1398,35 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                             value = ffPresetId,
                             emptyHint = "没有预设",
                             onSelect = { ffPresetId = it },
+                        )
+                        RowDivider()
+                        CompactField(
+                            value = cutFileName,
+                            onValueChange = { cutFileName = it },
+                            label = "文件名（不含 .mp4）",
+                        )
+                        RowDivider()
+                        SelectField(
+                            label = "输出位置",
+                            options = listOf("1" to "视频所在文件夹", "2" to "指定文件夹"),
+                            value = cutSaveType,
+                            emptyHint = "选择输出位置",
+                            onSelect = { cutSaveType = it },
+                        )
+                        if (cutSaveType == "2") {
+                            Spacer(Modifier.height(6.dp))
+                            CompactField(
+                                value = cutSavePath,
+                                onValueChange = { cutSavePath = it },
+                                label = "保存目录（服务器路径）",
+                            )
+                        }
+                        RowDivider()
+                        SwitchRow(
+                            label = "覆盖同名文件",
+                            desc = "输出文件已存在时直接覆盖",
+                            checked = cutOverride,
+                            onChange = { cutOverride = it },
                         )
                     }
                 } else ToolSection(title = "设置") {
@@ -1589,12 +1680,10 @@ private fun CutRangeBar(
 ) {
     val accent = Color(0xFFFF9F0A)
     val duration = durationMs.coerceAtLeast(1L)
-    val startF = (startMs.toFloat() / duration).coerceIn(0f, 1f)
-    val endF = (endMs.toFloat() / duration).coerceIn(0f, 1f)
-    val posF = (positionMs.toFloat() / duration).coerceIn(0f, 1f)
+    val zoom = remember(durationMs) { mutableFloatStateOf(1f) }
+    val scroll = remember(durationMs) { mutableFloatStateOf(0f) }
     val startNow by rememberUpdatedState(startMs)
     val endNow by rememberUpdatedState(endMs)
-    val durationNow by rememberUpdatedState(duration)
     val onStartNow by rememberUpdatedState(onStartChange)
     val onEndNow by rememberUpdatedState(onEndChange)
     val onPosNow by rememberUpdatedState(onPositionChange)
@@ -1607,81 +1696,131 @@ private fun CutRangeBar(
             .background(colors.surfaceContainerHigh)
             .pointerInput(durationMs) {
                 val fullW = size.width.toFloat().coerceAtLeast(1f)
-                var active = 0
-                var baseStart = 0L
-                var baseEnd = 0L
-                var dragPx = 0f
-                detectDragGestures(
-                    onDragStart = { pos ->
-                        val localX = pos.x
-                        val dur = durationNow.coerceAtLeast(1L)
-                        val sx = startNow.toFloat() / dur * fullW
-                        val ex = endNow.toFloat() / dur * fullW
-                        val ds = abs(localX - sx)
-                        val de = abs(localX - ex)
-                        val threshold = 26.dp.toPx()
-                        active = when {
-                            ds <= threshold && ds <= de -> 1
-                            de <= threshold -> 2
-                            localX > sx && localX < ex -> 3
-                            else -> 0
+                val durF = durationMs.coerceAtLeast(1L).toFloat()
+                val handleHit = 26.dp.toPx()
+                val slop = viewConfiguration.touchSlop
+                fun curVis() = durF / zoom.floatValue.coerceIn(1f, 20f)
+                fun curScroll() = scroll.floatValue.coerceIn(0f, (durF - curVis()).coerceAtLeast(0f))
+                fun msAtX(x: Float) = curScroll() + (x / fullW) * curVis()
+                fun xAtMs(ms: Float) = ((ms - curScroll()) / curVis()) * fullW
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val downX = down.position.x
+                    val sxPx = xAtMs(startNow.toFloat())
+                    val exPx = xAtMs(endNow.toFloat())
+                    val dS = abs(downX - sxPx)
+                    val dE = abs(downX - exPx)
+                    var mode = when {
+                        dS <= handleHit && dS <= dE -> 1
+                        dE <= handleHit -> 2
+                        else -> 3
+                    }
+                    var multi = false
+                    var moved = false
+                    if (mode == 3 && zoom.floatValue <= 1.01f) {
+                        onPosNow(msAtX(downX).toLong().coerceIn(0L, durationMs))
+                    }
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val pressed = ev.changes.filter { it.pressed }
+                        if (pressed.isEmpty()) break
+                        if (pressed.size >= 2) {
+                            multi = true
+                            moved = true
+                            val zoomChange = ev.calculateZoom()
+                            val pan = ev.calculatePan()
+                            val oldVis = curVis()
+                            val oldScroll = curScroll()
+                            val newZoom = (zoom.floatValue * zoomChange).coerceIn(1f, 20f)
+                            val newVis = durF / newZoom
+                            val centroidX = pressed.map { it.position.x }.average().toFloat().coerceIn(0f, fullW)
+                            val centroidMs = oldScroll + (centroidX / fullW) * oldVis
+                            zoom.floatValue = newZoom
+                            val newMax = (durF - newVis).coerceAtLeast(0f)
+                            scroll.floatValue = (centroidMs - (centroidX / fullW) * newVis - (pan.x / fullW) * newVis)
+                                .coerceIn(0f, newMax)
+                            ev.changes.forEach { it.consume() }
+                            continue
                         }
-                        baseStart = startNow
-                        baseEnd = endNow
-                        dragPx = 0f
-                        if (active == 3) {
-                            onPosNow(((localX / fullW).coerceIn(0f, 1f) * dur).toLong())
+                        if (multi) continue
+                        val ch = pressed.first()
+                        val x = ch.position.x
+                        // 放大时单指拖动先当作平移，没移动则松手时定位
+                        if (mode == 3 && zoom.floatValue > 1.01f && !moved && abs(x - downX) > slop) {
+                            mode = 4
+                            moved = true
                         }
-                    },
-                    onDrag = { change, drag ->
-                        if (active != 0) {
-                            change.consume()
-                            val localX = change.position.x
-                            val dur = durationNow.coerceAtLeast(1L)
-                            when (active) {
-                                1, 2 -> {
-                                    dragPx += drag.x
-                                    val delta = (dragPx / fullW * dur).toLong()
-                                    if (active == 1) {
-                                        onStartNow((baseStart + delta).coerceIn(0L, (baseEnd - 100L).coerceAtLeast(0L)))
-                                    } else {
-                                        onEndNow((baseEnd + delta).coerceIn(baseStart + 100L, dur))
-                                    }
+                        when (mode) {
+                            1 -> {
+                                val ms = msAtX(x).toLong().coerceIn(0L, (endNow - 100L).coerceAtLeast(0L))
+                                onStartNow(ms)
+                                ch.consume()
+                            }
+                            2 -> {
+                                val ms = msAtX(x).toLong().coerceIn(startNow + 100L, durationMs)
+                                onEndNow(ms)
+                                ch.consume()
+                            }
+                            3 -> {
+                                if (zoom.floatValue <= 1.01f) {
+                                    val ms = msAtX(x).toLong().coerceIn(0L, durationMs)
+                                    onPosNow(ms)
+                                    ch.consume()
                                 }
-                                3 -> onPosNow(((localX / fullW).coerceIn(0f, 1f) * dur).toLong())
+                            }
+                            4 -> {
+                                val dx = ch.positionChange().x
+                                val maxS = (durF - curVis()).coerceAtLeast(0f)
+                                scroll.floatValue = (scroll.floatValue - dx / fullW * curVis()).coerceIn(0f, maxS)
+                                ch.consume()
                             }
                         }
-                    },
-                    onDragEnd = { active = 0 },
-                    onDragCancel = { active = 0 },
-                )
+                    }
+                    // 放大状态下没移动 = 点按定位
+                    if (mode == 3 && !moved) {
+                        onPosNow(msAtX(downX).toLong().coerceIn(0L, durationMs))
+                    }
+                }
             },
     ) {
+        val durF = duration.toFloat()
+        val zoomF = zoom.floatValue.coerceIn(1f, 20f)
+        val vis = durF / zoomF
+        val maxScroll = (durF - vis).coerceAtLeast(0f)
+        val sc = scroll.floatValue.coerceIn(0f, maxScroll)
+        val startF = startMs.toFloat().coerceIn(0f, durF)
+        val endF = endMs.toFloat().coerceIn(0f, durF)
+        val posF = positionMs.toFloat().coerceIn(0f, durF)
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val sx = (startF - sc) / vis * w
+            val ex = (endF - sc) / vis * w
+            val px = (posF - sc) / vis * w
             if (waveform != null && waveform.isNotEmpty()) {
                 val n = waveform.size
-                val bw = size.width / n
-                for (i in 0 until n) {
-                    val amp = waveform[i].coerceIn(0f, 1f)
-                    val h = (size.height * 0.86f * amp).coerceAtLeast(1.5f)
+                val bars = 200
+                val bw = w / bars
+                for (i in 0 until bars) {
+                    val t = sc + (i + 0.5f) / bars * vis
+                    val idx = ((t / durF) * n).toInt().coerceIn(0, n - 1)
+                    val amp = waveform[idx].coerceIn(0f, 1f)
+                    val bh = (h * 0.86f * amp).coerceAtLeast(1.5f)
                     val cx = i * bw + bw / 2f
                     drawRoundRect(
                         color = Color(0xFF9CA3AF).copy(alpha = 0.85f),
-                        topLeft = Offset(cx - bw * 0.3f, (size.height - h) / 2f),
-                        size = Size(bw * 0.6f, h),
+                        topLeft = Offset(cx - bw * 0.3f, (h - bh) / 2f),
+                        size = Size(bw * 0.6f, bh),
                         cornerRadius = CornerRadius(bw * 0.3f, bw * 0.3f),
                     )
                 }
             }
-            val w = size.width
-            val h = size.height
-            val sx = w * startF
-            val ex = w * endF
             val dim = Color.Black.copy(alpha = 0.42f)
-            if (sx > 0f) drawRect(dim, topLeft = Offset(0f, 0f), size = Size(sx, h))
-            if (ex < w) drawRect(dim, topLeft = Offset(ex, 0f), size = Size(w - ex, h))
-
-            // 选区边框：直角，外沿贴住容器，描边 2dp
+            val sxC = sx.coerceIn(0f, w)
+            val exC = ex.coerceIn(0f, w)
+            if (sxC > 0f) drawRect(dim, topLeft = Offset(0f, 0f), size = Size(sxC, h))
+            if (exC < w) drawRect(dim, topLeft = Offset(exC, 0f), size = Size(w - exC, h))
+            // 选区边框：直角
             val stroke = 2.dp.toPx()
             if (ex > sx) {
                 drawRect(
@@ -1691,328 +1830,40 @@ private fun CutRangeBar(
                     style = Stroke(width = stroke),
                 )
             }
-            // 两端把手：和波形一样高，直接压在选区边线上
+            // 两端把手：和波形一样高，压在选区边线上
             val handleW = 6.dp.toPx()
-            fun drawHandle(x: Float) {
-                val left = (x - handleW / 2f).coerceIn(0f, (w - handleW).coerceAtLeast(0f))
+            fun drawHandle(hx: Float) {
+                if (hx < -handleW || hx > w + handleW) return
                 drawRect(
                     color = accent,
-                    topLeft = Offset(left, 0f),
+                    topLeft = Offset(hx - handleW / 2f, 0f),
                     size = Size(handleW, h),
                 )
             }
             drawHandle(sx)
             drawHandle(ex)
-
             // 播放位置
-            val px = w * posF
-            drawLine(Color.Black.copy(alpha = 0.35f), Offset(px, 0f), Offset(px, h), 4.dp.toPx())
-            drawLine(Color.White, Offset(px, 0f), Offset(px, h), 2.dp.toPx())
-            drawCircle(Color.White, 4.dp.toPx(), Offset(px.coerceIn(4.dp.toPx(), w - 4.dp.toPx()), 7.dp.toPx()))
-            drawCircle(accent, 1.8.dp.toPx(), Offset(px.coerceIn(4.dp.toPx(), w - 4.dp.toPx()), 7.dp.toPx()))
+            if (px >= 0f && px <= w) {
+                drawLine(Color.Black.copy(alpha = 0.35f), Offset(px, 0f), Offset(px, h), 4.dp.toPx())
+                drawLine(Color.White, Offset(px, 0f), Offset(px, h), 2.dp.toPx())
+            }
         }
-    }
-}
-
-@Composable
-private fun CutBoundCard(
-    label: String,
-    ms: Long,
-    modifier: Modifier = Modifier,
-    onMinus: () -> Unit,
-    onPlus: () -> Unit,
-) {
-    val colors = MiuixTheme.colorScheme
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.surfaceContainerHigh)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (zoomF > 1.01f) {
             Text(
-                text = label,
-                fontSize = 11.sp,
-                color = colors.onSurfaceVariantSummary,
-                modifier = Modifier.weight(1f),
-            )
-            StepChip("−", onMinus)
-            Spacer(Modifier.width(5.dp))
-            StepChip("+", onPlus)
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = formatCut(ms),
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.onSurface,
-        )
-    }
-}
-
-@Composable
-private fun StepChip(text: String, onClick: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
-    Box(
-        modifier = Modifier
-            .size(22.dp)
-            .clip(CircleShape)
-            .background(colors.surface)
-            .clickable { onClick() },
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text = text, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)
-    }
-}
-
-/** 只到秒：mm:ss（超过 1 小时带小时） */
-private fun formatCut(ms: Long): String {
-    val total = ms.coerceAtLeast(0L) / 1000L
-    val h = total / 3600L
-    return if (h > 0) {
-        String.format(Locale.US, "%d:%02d:%02d", h, (total % 3600L) / 60L, total % 60L)
-    } else {
-        String.format(Locale.US, "%02d:%02d", total / 60L, total % 60L)
-    }
-}
-
-/** 服务端波形数据（min/max 成对）压成 bars 根柱子 */
-private fun downsamplePeaks(peaks: DoubleArray, bars: Int): FloatArray {
-    if (peaks.size < 2) return FloatArray(0)
-    val pairs = peaks.size / 2
-    val out = FloatArray(bars)
-    for (b in 0 until bars) {
-        val s = (b * pairs / bars).coerceAtMost(pairs - 1)
-        val e = (((b + 1) * pairs) / bars).coerceAtLeast(s + 1).coerceAtMost(pairs)
-        var m = 0.0
-        for (i in s until e) {
-            val v = maxOf(abs(peaks[i * 2]), abs(peaks[i * 2 + 1]))
-            if (v > m) m = v
-        }
-        // audiowaveform 输出是 16 位（-32768..32767）；开根号让小声/大声差别更明显，便于找热点
-        out[b] = kotlin.math.sqrt((m / 32768.0).coerceIn(0.0, 1.0)).toFloat()
-    }
-    return out
-}
-
-/** 找与视频同名的弹幕文件（同目录） */
-private suspend fun findMatchingDanma(videos: List<ServerFile>, xmlOnly: Boolean): Map<String, String> =
-    withContext(Dispatchers.IO) {
-        val dirs = HashMap<String, List<ServerFile>>()
-        val out = HashMap<String, String>()
-        for (v in videos) {
-            val dir = v.path.substringBeforeLast('/', "")
-            val list = dirs.getOrPut(dir) {
-                runCatching { Api.listFiles(dir).files }.getOrDefault(emptyList())
-            }
-            val base = baseName(v.name)
-            val found = list.firstOrNull { f ->
-                if (f.isDirectory || f.isVideo || baseName(f.name) != base) {
-                    false
-                } else if (xmlOnly) {
-                    f.name.endsWith(".xml", ignoreCase = true)
-                } else {
-                    f.name.endsWith(".xml", ignoreCase = true) || f.name.endsWith(".ass", ignoreCase = true)
-                }
-            }
-            if (found != null) out[v.path] = found.path
-        }
-        out
-    }
-
-@Composable
-private fun FilePickerDialog(
-    controller: AppController,
-    multi: Boolean,
-    onlyFlv: Boolean,
-    initialPicked: List<ServerFile>,
-    onDismiss: () -> Unit,
-    onConfirm: (List<ServerFile>) -> Unit,
-) {
-    val colors = MiuixTheme.colorScheme
-    var currentPath by remember { mutableStateOf<String?>(null) }
-    var parentPath by remember { mutableStateOf<String?>(null) }
-    var entries by remember { mutableStateOf(listOf<ServerFile>()) }
-    var loading by remember { mutableStateOf(true) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var selected by remember { mutableStateOf(initialPicked) }
-
-    LaunchedEffect(currentPath) {
-        val cached = controller.dirCache[currentPath]
-        if (cached != null) {
-            entries = cached.files
-            parentPath = cached.parentPath
-            loading = false
-        } else {
-            entries = emptyList()
-            parentPath = null
-            loading = true
-        }
-        error = null
-        try {
-            // 目录已缓存也静默刷新；不再回写 currentPath（之前写回会触发第二次读取）
-            val listing = withContext(Dispatchers.IO) { Api.listFiles(currentPath) }
-            controller.dirCache[currentPath] = listing
-            entries = listing.files
-            parentPath = listing.parentPath
-        } catch (e: Exception) {
-            if (controller.dirCache[currentPath] == null) error = e.message ?: "读取目录失败"
-        } finally {
-            loading = false
-        }
-    }
-
-    WindowDialog(
-        show = true,
-        title = if (multi) "选择文件（可多选）" else "选择文件",
-        summary = null,
-        insideMargin = DpSize(22.dp, 16.dp),
-        onDismissRequest = onDismiss,
-        onDismissFinished = onDismiss,
-    ) {
-        val dismiss = LocalDismissState.current
-        Column {
-            if (parentPath != null) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(colors.primary.copy(alpha = 0.10f))
-                        .clickable { currentPath = parentPath }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Image(
-                        painter = painterResource(TablerOutline.drawable.tabler_ic_chevron_left_outline),
-                        contentDescription = null,
-                        colorFilter = ColorFilter.tint(colors.primary),
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Spacer(Modifier.width(2.dp))
-                    Text(text = "返回上级", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = colors.primary)
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-            Column(
+                text = String.format(java.util.Locale.US, "%.1f×", zoomF),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color.White,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 120.dp, max = 340.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                when {
-                    loading -> Text(text = "正在读取…", fontSize = 13.sp, color = colors.onSurfaceVariantSummary, modifier = Modifier.padding(10.dp))
-                    error != null -> Text(text = error ?: "", fontSize = 13.sp, color = colors.error, modifier = Modifier.padding(10.dp))
-                    entries.isEmpty() -> Text(text = "空目录", fontSize = 13.sp, color = colors.onSurfaceVariantSummary, modifier = Modifier.padding(10.dp))
-                    else -> entries.forEach { f ->
-                        val visible = if (f.isDirectory) true else {
-                            f.isVideo && (!onlyFlv || f.name.endsWith(".flv", ignoreCase = true))
-                        }
-                        if (!visible) return@forEach
-                        if (f.isDirectory) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable { currentPath = f.path }
-                                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Image(
-                                    painter = painterResource(TablerOutline.drawable.tabler_ic_folder_outline),
-                                    contentDescription = null,
-                                    colorFilter = ColorFilter.tint(colors.primary.copy(alpha = 0.8f)),
-                                    modifier = Modifier.size(17.dp),
-                                )
-                                Spacer(Modifier.width(9.dp))
-                                Text(
-                                    text = f.name,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = colors.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        } else {
-                            val index = selected.indexOfFirst { it.path == f.path }
-                            val isSel = index >= 0
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (isSel) colors.primary.copy(alpha = 0.12f) else Color.Transparent)
-                                    .clickable {
-                                        if (multi) {
-                                            selected = if (isSel) selected.filter { it.path != f.path } else selected + f
-                                        } else {
-                                            selected = listOf(f)
-                                        }
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .clip(CircleShape)
-                                        .background(if (isSel) colors.primary else colors.surfaceContainerHigh),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (isSel) {
-                                        Text(
-                                            text = if (multi) "${index + 1}" else "✓",
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = colors.onPrimary,
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.width(10.dp))
-                                Text(
-                                    text = f.name,
-                                    fontSize = 14.sp,
-                                    color = colors.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MiuixButton(
-                    onClick = { onDismiss(); dismiss?.invoke() },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(
-                        color = colors.surfaceContainerHigh,
-                        contentColor = colors.onSurfaceContainer,
-                    ),
-                    insideMargin = PaddingValues(vertical = 11.dp, horizontal = 12.dp),
-                ) { Text(text = "取消", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
-                MiuixButton(
-                    onClick = {
-                        onConfirm(selected)
-                        dismiss?.invoke()
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                    insideMargin = PaddingValues(vertical = 11.dp, horizontal = 12.dp),
-                ) {
-                    Text(
-                        text = if (multi && selected.isNotEmpty()) "确定（${selected.size}）" else "确定",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
+                    .align(Alignment.TopEnd)
+                    .padding(top = 4.dp, end = 6.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .padding(horizontal = 5.dp, vertical = 2.dp),
+            )
         }
     }
 }
-
 
 private data class VideoMeta(val aspect: Float, val durationMs: Long)
 

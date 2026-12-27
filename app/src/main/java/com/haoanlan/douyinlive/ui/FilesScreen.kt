@@ -31,6 +31,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import com.haoanlan.douyinlive.AppController
 import com.haoanlan.douyinlive.data.ServerFile
 import com.haoanlan.douyinlive.data.formatBytes
@@ -56,9 +58,12 @@ fun FilesContent(
 ) {
     val colors = MiuixTheme.colorScheme
     val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+    fun toast(msg: String) {
+        Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+    }
     var pendingDelete by remember { mutableStateOf<List<ServerFile>?>(null) }
     var downloadingPath by remember { mutableStateOf<String?>(null) }
-    var message by remember { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
 
     LaunchedEffect(controller.activeServerId) {
@@ -178,7 +183,7 @@ fun FilesContent(
                                         val err = controller.downloadFile(f)
                                         if (err != null) { firstErr = err; break }
                                     }
-                                    message = firstErr ?: "已加入下载"
+                                    toast(firstErr ?: "已加入下载")
                                 }
                             },
                             colors = ButtonDefaults.buttonColorsPrimary(),
@@ -211,16 +216,6 @@ fun FilesContent(
                 )
             }
         }
-        if (message != null) {
-            item {
-                Text(
-                    text = message ?: "",
-                    fontSize = 12.sp,
-                    color = colors.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
-            }
-        }
         items(files, key = { it.path }) { file ->
             val selected = file.path in controller.selectedPaths
             FileRow(
@@ -242,17 +237,16 @@ fun FilesContent(
                 onDownload = {
                     if (downloadingPath == null) {
                         downloadingPath = file.path
-                        message = null
                         scope.launch {
                             val err = controller.downloadFile(file)
                             downloadingPath = null
-                            message = err ?: "已加入下载"
+                            toast(err ?: "已加入下载")
                         }
                     }
                 },
                 onDelete = {
                     if (file.canDelete) pendingDelete = listOf(file)
-                    else message = "此文件不允许删除"
+                    else toast("此文件不允许删除")
                 },
             )
         }
@@ -290,7 +284,7 @@ fun FilesContent(
                     if (filesToDelete != null) {
                         scope.launch {
                             val err = controller.deleteFiles(filesToDelete)
-                            message = err ?: "已删除"
+                            toast(err ?: "已删除")
                         }
                     }
                 },
