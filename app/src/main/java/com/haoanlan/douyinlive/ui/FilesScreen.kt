@@ -37,8 +37,10 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button as MiuixButton
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.theme.LocalDismissState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
@@ -56,6 +58,7 @@ fun FilesContent(
     var pendingDelete by remember { mutableStateOf<List<ServerFile>?>(null) }
     var downloadingPath by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    var refreshing by remember { mutableStateOf(false) }
 
     LaunchedEffect(controller.activeServerId) {
         controller.loadFiles(null)
@@ -67,6 +70,24 @@ fun FilesContent(
         query.isEmpty() || f.name.contains(query, ignoreCase = true)
     }.sortedWith(compareBy<ServerFile> { !it.isDirectory }.thenByDescending { it.mtimeMs })
 
+    val ptrState = rememberPullToRefreshState()
+    val topInset = contentPadding.calculateTopPadding()
+    Box(modifier = Modifier.fillMaxSize()) {
+    PullToRefresh(
+        isRefreshing = refreshing,
+        onRefresh = {
+            scope.launch {
+                refreshing = true
+                controller.refreshFiles()
+                refreshing = false
+            }
+        },
+        pullToRefreshState = ptrState,
+        refreshTexts = listOf("下拉刷新", "松开刷新", "正在刷新", "刷新完成"),
+        color = colors.primary,
+        contentPadding = PaddingValues(top = topInset),
+        modifier = Modifier.fillMaxSize(),
+    ) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize(),
@@ -105,12 +126,6 @@ fun FilesContent(
                     minHeight = 34.dp,
                     insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 ) { Text(text = if (controller.filesSelectMode) "完成" else "多选", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
-                MiuixButton(
-                    onClick = { scope.launch { controller.refreshFiles() } },
-                    colors = ButtonDefaults.buttonColors(color = colors.surfaceContainerHigh, contentColor = colors.onSurfaceContainer),
-                    minHeight = 34.dp,
-                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                ) { Text(text = "刷新", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
             }
         }
         item {
@@ -125,13 +140,16 @@ fun FilesContent(
         if (controller.filesSelectMode && files.isNotEmpty()) {
             item {
                 val selectable = files.filter { !it.isDirectory }
+                val allSelected = selectable.isNotEmpty() && selectable.all { it.path in controller.selectedPaths }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MiuixButton(
-                        onClick = { controller.selectedPaths = selectable.map { it.path }.toSet() },
+                        onClick = {
+                            controller.selectedPaths = if (allSelected) emptySet() else selectable.map { it.path }.toSet()
+                        },
                         colors = ButtonDefaults.buttonColors(color = colors.surfaceContainerHigh, contentColor = colors.onSurfaceContainer),
                         minHeight = 32.dp,
                         insideMargin = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
-                    ) { Text(text = "全选", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                    ) { Text(text = if (allSelected) "取消全选" else "全选", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
                     if (controller.selectedPaths.isNotEmpty()) {
                         MiuixButton(
                             onClick = {
@@ -154,7 +172,10 @@ fun FilesContent(
                                 pendingDelete = selectable.filter { it.path in controller.selectedPaths && it.canDelete }
                                     .ifEmpty { emptyList() }
                             },
-                            colors = ButtonDefaults.buttonColors(color = colors.errorContainer, contentColor = colors.onErrorContainer),
+                            colors = ButtonDefaults.buttonColors(
+                                color = colors.error.copy(alpha = 0.14f),
+                                contentColor = colors.error,
+                            ),
                             minHeight = 32.dp,
                             insideMargin = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
                         ) { Text(text = "删除所选", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
@@ -229,6 +250,8 @@ fun FilesContent(
             }
         }
     }
+    }
+    }
 
     val toDelete = pendingDelete
     WindowDialog(
@@ -302,7 +325,8 @@ private fun FileRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = file.name,
-                    style = MiuixTheme.textStyles.title4,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
                     color = colors.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -346,8 +370,10 @@ private fun fileMeta(file: ServerFile): String {
         parts.add("文件夹")
     } else {
         file.size?.let { parts.add(formatBytes(it)) }
-        val kind = file.fileKind?.takeIf { it.isNotBlank() }
-        if (kind != null) parts.add(kind)
+        val dot = file.name.lastIndexOf('.')
+        if (dot > 0 && dot < file.name.length - 1) {
+            parts.add(file.name.substring(dot + 1).uppercase(Locale.US))
+        }
     }
     if (file.mtimeMs > 0) {
         val cal = java.util.Calendar.getInstance().apply { timeInMillis = file.mtimeMs }

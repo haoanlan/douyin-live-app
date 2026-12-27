@@ -340,6 +340,49 @@ fun Api.biliUsers(): List<JSONObject> = objList("/user/list")
 fun Api.videoPresets(): List<JSONObject> = objList("/preset/video")
 fun Api.ffmpegPresets(): List<JSONObject> = objList("/preset/ffmpeg")
 
+data class FFmpegPresetItem(
+    val id: String,
+    val label: String,
+    val config: JSONObject,
+)
+
+/** 网页「视频预设」下拉的完整列表（基础/自定义分组，带内置预设配置） */
+fun Api.ffmpegPresetOptions(): List<FFmpegPresetItem> {
+    val raw = request("GET", "/preset/ffmpeg/options")
+    val arr = unwrap(raw) as? JSONArray ?: return emptyList()
+    val out = mutableListOf<FFmpegPresetItem>()
+    for (i in 0 until arr.length()) {
+        val group = arr.optJSONObject(i) ?: continue
+        val groupLabel = group.optString("label", "")
+        val children = group.optJSONArray("children") ?: continue
+        for (j in 0 until children.length()) {
+            val c = children.optJSONObject(j) ?: continue
+            val id = c.optString("value", c.optString("id", ""))
+            if (id.isEmpty()) continue
+            val label = c.optString("label", id)
+            out.add(
+                FFmpegPresetItem(
+                    id = id,
+                    label = if (groupLabel.isNotEmpty() && groupLabel != "基础") "$groupLabel / $label" else label,
+                    config = c.optJSONObject("config") ?: JSONObject(),
+                )
+            )
+        }
+    }
+    return out
+}
+
+/** 切片页波形：POST /task/extractPeaks，返回 min/max 成对的波形数据 */
+fun Api.extractPeaks(input: String): DoubleArray {
+    val raw = request("POST", "/task/extractPeaks", body = JSONObject().put("input", input), timeoutSeconds = 90)
+    val top = unwrap(raw) as? JSONObject ?: return DoubleArray(0)
+    val output = top.optJSONObject("output") ?: top
+    val arr = output.optJSONArray("data") ?: return DoubleArray(0)
+    val out = DoubleArray(arr.length())
+    for (i in 0 until arr.length()) out[i] = arr.optDouble(i, 0.0)
+    return out
+}
+
 fun Api.uploadToBili(uid: Int, videos: List<String>, config: JSONObject): String =
     postTask(
         "/bili/upload",

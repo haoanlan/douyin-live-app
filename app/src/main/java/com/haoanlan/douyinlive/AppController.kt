@@ -164,7 +164,9 @@ class AppController(private val app: Application) {
             settingsConfig = withContext(Dispatchers.IO) {
                 JSONObject(Api.getRecorderConfig(id).toString())
             }
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+     throw e
+ } catch (e: Exception) {
             if (isAuthError(e)) logout() else settingsError = e.message ?: "加载设置失败"
         } finally {
             settingsLoading = false
@@ -188,7 +190,9 @@ class AppController(private val app: Application) {
             refreshRooms(false, silent = true)
             loadSettingsConfig(id)
             return true
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+     throw e
+ } catch (e: Exception) {
             if (isAuthError(e)) logout() else settingsError = e.message ?: "保存失败"
             return false
         } finally {
@@ -214,7 +218,9 @@ class AppController(private val app: Application) {
             settingsConfig = updated
             refreshRooms(false, silent = true)
             return true
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+     throw e
+ } catch (e: Exception) {
             if (isAuthError(e)) logout() else settingsError = e.message ?: "保存失败"
             return false
         }
@@ -337,7 +343,9 @@ class AppController(private val app: Application) {
             version = v.take(60)
             loggedIn = true
             null
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+     throw e
+ } catch (e: Exception) {
             Api.baseUrl = prevServer
             Api.passkey = prevKey
             e.message ?: "连接失败"
@@ -359,13 +367,19 @@ class AppController(private val app: Application) {
         diskSpace = null
         globalConfig = null
         globalConfigError = null
+        globalConfigLoading = false
+        listError = null
+        tasksError = null
+        actionError = null
+        settingsError = null
+        refreshing = false
         liveCache = emptyMap()
         liveFalseStreak.clear()
     }
 
-    /** 切换到已保存的服务器 */
-    suspend fun switchServer(id: String): String? {
-        val p = servers.firstOrNull { it.id == id } ?: return "服务器不存在"
+    /** 切换到已保存的服务器（切完整个流程，不因页面离开/协程取消而中断） */
+    suspend fun switchServer(id: String): String? = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+        val p = servers.firstOrNull { it.id == id } ?: return@withContext "服务器不存在"
         val prevServer = server
         val prevKey = passkey
         Api.baseUrl = p.url
@@ -389,8 +403,9 @@ class AppController(private val app: Application) {
             .putString("active_server_id", id)
             .apply()
         serverStatus = serverStatus + (id to (!v.isNullOrEmpty()))
+        lastPingAt = 0
         refreshRooms(true)
-        return null
+        return@withContext null
     }
 
     fun renameServer(id: String, name: String) {
@@ -457,7 +472,9 @@ class AppController(private val app: Application) {
         globalConfigError = null
         try {
             globalConfig = withContext(Dispatchers.IO) { Api.getConfig() }
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+     throw e
+ } catch (e: Exception) {
             if (isAuthError(e)) logout() else globalConfigError = e.message ?: "读取配置失败"
         } finally {
             globalConfigLoading = false
@@ -476,7 +493,9 @@ class AppController(private val app: Application) {
                 globalConfig = current
                 true
             }
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+     throw e
+ } catch (e: Exception) {
             if (isAuthError(e)) logout() else globalConfigError = e.message ?: "保存失败"
             false
         } finally {
@@ -531,7 +550,9 @@ class AppController(private val app: Application) {
                 tasksLoaded = true
             } catch (_: Exception) {
             }
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+     throw e
+ } catch (e: Exception) {
             if (isAuthError(e)) logout() else listError = e.message ?: "加载失败"
         } finally {
             if (!silent) refreshing = false
@@ -561,7 +582,9 @@ class AppController(private val app: Application) {
         actionError = null
         try {
             withContext(Dispatchers.IO) { block() }
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+     throw e
+ } catch (e: Exception) {
             if (isAuthError(e)) logout() else actionError = e.message ?: "操作失败"
         } finally {
             busyRoomId = null
@@ -579,14 +602,18 @@ class AppController(private val app: Application) {
                 val cfg = Api.getRecorderConfig(id)
                 !cfg.optBoolean("disableAutoCheck", false)
             }
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+     throw e
+ } catch (e: Exception) {
             autoRecord = null
         }
         detailBusy = false
         historyLoading = true
         try {
             history = withContext(Dispatchers.IO) { Api.recordHistory(channelId, providerId) }
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+     throw e
+ } catch (e: Exception) {
             history = emptyList()
         }
         historyLoading = false
@@ -598,7 +625,9 @@ class AppController(private val app: Application) {
         try {
             withContext(Dispatchers.IO) { Api.setAutoRecord(id, value) }
             autoRecord = value
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+     throw e
+ } catch (e: Exception) {
             if (isAuthError(e)) logout() else actionError = e.message ?: "操作失败"
         } finally {
             detailBusy = false
@@ -612,7 +641,9 @@ class AppController(private val app: Application) {
         try {
             withContext(Dispatchers.IO) { Api.deleteRecorder(id) }
             rooms = rooms.filter { it.id != id }
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+     throw e
+ } catch (e: Exception) {
             if (isAuthError(e)) logout() else actionError = e.message ?: "删除失败"
         } finally {
             detailBusy = false
@@ -623,7 +654,9 @@ class AppController(private val app: Application) {
         actionError = null
         return try {
             withContext(Dispatchers.IO) { Api.resolveChannel(input.trim()) }
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+     throw e
+ } catch (e: Exception) {
             if (isAuthError(e)) logout() else actionError = e.message ?: "解析失败"
             null
         }
@@ -635,7 +668,9 @@ class AppController(private val app: Application) {
             withContext(Dispatchers.IO) { Api.addRecorder(channel, autoRecord) }
             refreshRooms(true)
             true
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+     throw e
+ } catch (e: Exception) {
             if (isAuthError(e)) logout() else actionError = e.message ?: "添加失败"
             false
         }
@@ -697,7 +732,9 @@ class AppController(private val app: Application) {
             }
             tasksLoaded = true
             tasksError = null
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+     throw e
+ } catch (e: Exception) {
             if (isAuthError(e)) logout() else if (!silent) tasksError = e.message ?: "加载队列失败"
         }
     }
@@ -714,7 +751,9 @@ class AppController(private val app: Application) {
                     "restart" -> Api.restartTask(item.taskId)
                 }
             }
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+     throw e
+ } catch (e: Exception) {
             if (isAuthError(e)) logout() else tasksError = e.message ?: "操作失败"
         } finally {
             busyTaskId = null
@@ -727,7 +766,9 @@ class AppController(private val app: Application) {
         if (ids.isEmpty()) return
         try {
             withContext(Dispatchers.IO) { Api.removeTasks(ids) }
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+     throw e
+ } catch (e: Exception) {
             if (isAuthError(e)) logout() else tasksError = e.message ?: "清理失败"
         }
         refreshTasks(silent = true)
@@ -743,7 +784,9 @@ class AppController(private val app: Application) {
         try {
             val listing = withContext(Dispatchers.IO) { Api.listFiles(path) }
             fileListing = listing
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+     throw e
+ } catch (e: Exception) {
             if (isAuthError(e)) logout() else filesError = e.message ?: "加载文件失败"
         } finally {
             filesLoading = false
@@ -758,7 +801,9 @@ class AppController(private val app: Application) {
             fileListing = listing
             filesError = null
             if (!keepSelect) selectedPaths = emptySet()
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+     throw e
+ } catch (e: Exception) {
             if (isAuthError(e)) logout() else filesError = e.message ?: "加载文件失败"
         }
     }
@@ -769,7 +814,9 @@ class AppController(private val app: Application) {
             for (f in files) {
                 try {
                     Api.deleteFile(f.path)
-                } catch (e: Exception) {
+                } catch (e: kotlinx.coroutines.CancellationException) {
+     throw e
+ } catch (e: Exception) {
                     if (isAuthError(e)) { logout(); return@withContext }
                     failed = e.message ?: "删除失败"
                     break
@@ -795,7 +842,9 @@ class AppController(private val app: Application) {
             if (passkey.isNotEmpty()) req.addRequestHeader("Authorization", passkey)
             dm.enqueue(req)
             null
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+     throw e
+ } catch (e: Exception) {
             if (isAuthError(e)) { logout(); null } else e.message ?: "下载失败"
         }
     }
@@ -815,7 +864,9 @@ class AppController(private val app: Application) {
             if (!fileId.isNullOrEmpty()) return@withContext Api.assetsDownloadUrl(fileId)
             actionError = "录像文件不存在"
             null
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+     throw e
+ } catch (e: Exception) {
             if (isAuthError(e)) logout() else actionError = e.message ?: "无法播放"
             null
         }
@@ -840,7 +891,9 @@ class AppController(private val app: Application) {
             if (passkey.isNotEmpty()) req.addRequestHeader("Authorization", passkey)
             dm.enqueue(req)
             null
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+     throw e
+ } catch (e: Exception) {
             if (isAuthError(e)) { logout(); null } else e.message ?: "下载失败"
         }
     }
@@ -858,7 +911,9 @@ class AppController(private val app: Application) {
             playerTitle = entry.dateTitle
             playerUrl = url
             true
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+     throw e
+ } catch (e: Exception) {
             actionError = e.message ?: "无法播放"
             false
         }
@@ -868,7 +923,9 @@ class AppController(private val app: Application) {
     suspend fun fetchLiveStreamUrl(roomId: String): String? = withContext(Dispatchers.IO) {
         try {
             Api.liveStreamUrl(roomId)
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+     throw e
+ } catch (e: Exception) {
             if (isAuthError(e)) logout()
             null
         }
@@ -884,7 +941,9 @@ class AppController(private val app: Application) {
             playerTitle = room.ownerName
             playerUrl = url
             true
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+     throw e
+ } catch (e: Exception) {
             actionError = e.message ?: "无法播放"
             false
         }
@@ -901,7 +960,9 @@ class AppController(private val app: Application) {
         try {
             val text = withContext(Dispatchers.IO) { Api.previewFileText(file.path) }
             textPreviewBody = text
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+     throw e
+ } catch (e: Exception) {
             if (isAuthError(e)) logout() else textPreviewBody = e.message ?: "读取失败"
         }
     }
@@ -928,7 +989,9 @@ class AppController(private val app: Application) {
                     playerUrl = url
                 }
             }
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+     throw e
+ } catch (e: Exception) {
             if (isAuthError(e)) logout() else actionError = e.message ?: "无法打开视频"
         }
     }
