@@ -1865,24 +1865,306 @@ private fun CutRangeBar(
     }
 }
 
-/** 服务端波形数据（min/max 成对，16 位）压成 bars 根柱子 */
+@Composable
+private fun CutBoundCard(
+    label: String,
+    ms: Long,
+    modifier: Modifier = Modifier,
+    onMinus: () -> Unit,
+    onPlus: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.surfaceContainerHigh)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = label,
+                fontSize = 11.sp,
+                color = colors.onSurfaceVariantSummary,
+                modifier = Modifier.weight(1f),
+            )
+            StepChip("−", onMinus)
+            Spacer(Modifier.width(5.dp))
+            StepChip("+", onPlus)
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = formatCut(ms),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.onSurface,
+        )
+    }
+}
+
+@Composable
+private fun StepChip(text: String, onClick: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .size(22.dp)
+            .clip(CircleShape)
+            .background(colors.surface)
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text = text, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)
+    }
+}
+
+/** 只到秒：mm:ss（超过 1 小时带小时） */
+private fun formatCut(ms: Long): String {
+    val total = ms.coerceAtLeast(0L) / 1000L
+    val h = total / 3600L
+    return if (h > 0) {
+        String.format(Locale.US, "%d:%02d:%02d", h, (total % 3600L) / 60L, total % 60L)
+    } else {
+        String.format(Locale.US, "%02d:%02d", total / 60L, total % 60L)
+    }
+}
+
+/** 服务端波形数据（min/max 成对）压成 bars 根柱子 */
 private fun downsamplePeaks(peaks: DoubleArray, bars: Int): FloatArray {
-    val n = peaks.size / 2
-    if (n <= 0 || bars <= 0) return FloatArray(0)
+    if (peaks.size < 2) return FloatArray(0)
+    val pairs = peaks.size / 2
     val out = FloatArray(bars)
     for (b in 0 until bars) {
-        val i0 = (b.toLong() * n / bars).toInt().coerceIn(0, n - 1)
-        val i1 = (((b + 1).toLong() * n / bars).toInt()).coerceIn(i0 + 1, n)
+        val s = (b * pairs / bars).coerceAtMost(pairs - 1)
+        val e = (((b + 1) * pairs) / bars).coerceAtLeast(s + 1).coerceAtMost(pairs)
         var m = 0.0
-        for (i in i0 until i1) {
+        for (i in s until e) {
             val v = maxOf(abs(peaks[i * 2]), abs(peaks[i * 2 + 1]))
             if (v > m) m = v
         }
-        // 16 位 peak（-32768..32767）；开根号让小声/大声差别更明显，便于找热点
+        // audiowaveform 输出是 16 位（-32768..32767）；开根号让小声/大声差别更明显，便于找热点
         out[b] = kotlin.math.sqrt((m / 32768.0).coerceIn(0.0, 1.0)).toFloat()
     }
     return out
 }
+
+/** 找与视频同名的弹幕文件（同目录） */
+private suspend fun findMatchingDanma(videos: List<ServerFile>, xmlOnly: Boolean): Map<String, String> =
+    withContext(Dispatchers.IO) {
+        val dirs = HashMap<String, List<ServerFile>>()
+        val out = HashMap<String, String>()
+        for (v in videos) {
+            val dir = v.path.substringBeforeLast('/', "")
+            val list = dirs.getOrPut(dir) {
+                runCatching { Api.listFiles(dir).files }.getOrDefault(emptyList())
+            }
+            val base = baseName(v.name)
+            val found = list.firstOrNull { f ->
+                if (f.isDirectory || f.isVideo || baseName(f.name) != base) {
+                    false
+                } else if (xmlOnly) {
+                    f.name.endsWith(".xml", ignoreCase = true)
+                } else {
+                    f.name.endsWith(".xml", ignoreCase = true) || f.name.endsWith(".ass", ignoreCase = true)
+                }
+            }
+            if (found != null) out[v.path] = found.path
+        }
+        out
+    }
+
+@Composable
+private fun FilePickerDialog(
+    controller: AppController,
+    multi: Boolean,
+    onlyFlv: Boolean,
+    initialPicked: List<ServerFile>,
+    onDismiss: () -> Unit,
+    onConfirm: (List<ServerFile>) -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    var currentPath by remember { mutableStateOf<String?>(null) }
+    var parentPath by remember { mutableStateOf<String?>(null) }
+    var entries by remember { mutableStateOf(listOf<ServerFile>()) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var selected by remember { mutableStateOf(initialPicked) }
+
+    LaunchedEffect(currentPath) {
+        val cached = controller.dirCache[currentPath]
+        if (cached != null) {
+            entries = cached.files
+            parentPath = cached.parentPath
+            loading = false
+        } else {
+            entries = emptyList()
+            parentPath = null
+            loading = true
+        }
+        error = null
+        try {
+            // 目录已缓存也静默刷新；不再回写 currentPath（之前写回会触发第二次读取）
+            val listing = withContext(Dispatchers.IO) { Api.listFiles(currentPath) }
+            controller.dirCache[currentPath] = listing
+            entries = listing.files
+            parentPath = listing.parentPath
+        } catch (e: Exception) {
+            if (controller.dirCache[currentPath] == null) error = e.message ?: "读取目录失败"
+        } finally {
+            loading = false
+        }
+    }
+
+    WindowDialog(
+        show = true,
+        title = if (multi) "选择文件（可多选）" else "选择文件",
+        summary = null,
+        insideMargin = DpSize(22.dp, 16.dp),
+        onDismissRequest = onDismiss,
+        onDismissFinished = onDismiss,
+    ) {
+        val dismiss = LocalDismissState.current
+        Column {
+            if (parentPath != null) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.primary.copy(alpha = 0.10f))
+                        .clickable { currentPath = parentPath }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Image(
+                        painter = painterResource(TablerOutline.drawable.tabler_ic_chevron_left_outline),
+                        contentDescription = null,
+                        colorFilter = ColorFilter.tint(colors.primary),
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(Modifier.width(2.dp))
+                    Text(text = "返回上级", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = colors.primary)
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 120.dp, max = 340.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                when {
+                    loading -> Text(text = "正在读取…", fontSize = 13.sp, color = colors.onSurfaceVariantSummary, modifier = Modifier.padding(10.dp))
+                    error != null -> Text(text = error ?: "", fontSize = 13.sp, color = colors.error, modifier = Modifier.padding(10.dp))
+                    entries.isEmpty() -> Text(text = "空目录", fontSize = 13.sp, color = colors.onSurfaceVariantSummary, modifier = Modifier.padding(10.dp))
+                    else -> entries.forEach { f ->
+                        val visible = if (f.isDirectory) true else {
+                            f.isVideo && (!onlyFlv || f.name.endsWith(".flv", ignoreCase = true))
+                        }
+                        if (!visible) return@forEach
+                        if (f.isDirectory) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { currentPath = f.path }
+                                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Image(
+                                    painter = painterResource(TablerOutline.drawable.tabler_ic_folder_outline),
+                                    contentDescription = null,
+                                    colorFilter = ColorFilter.tint(colors.primary.copy(alpha = 0.8f)),
+                                    modifier = Modifier.size(17.dp),
+                                )
+                                Spacer(Modifier.width(9.dp))
+                                Text(
+                                    text = f.name,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        } else {
+                            val index = selected.indexOfFirst { it.path == f.path }
+                            val isSel = index >= 0
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isSel) colors.primary.copy(alpha = 0.12f) else Color.Transparent)
+                                    .clickable {
+                                        if (multi) {
+                                            selected = if (isSel) selected.filter { it.path != f.path } else selected + f
+                                        } else {
+                                            selected = listOf(f)
+                                        }
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isSel) colors.primary else colors.surfaceContainerHigh),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (isSel) {
+                                        Text(
+                                            text = if (multi) "${index + 1}" else "✓",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = colors.onPrimary,
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = f.name,
+                                    fontSize = 14.sp,
+                                    color = colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MiuixButton(
+                    onClick = { onDismiss(); dismiss?.invoke() },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(
+                        color = colors.surfaceContainerHigh,
+                        contentColor = colors.onSurfaceContainer,
+                    ),
+                    insideMargin = PaddingValues(vertical = 11.dp, horizontal = 12.dp),
+                ) { Text(text = "取消", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+                MiuixButton(
+                    onClick = {
+                        onConfirm(selected)
+                        dismiss?.invoke()
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    insideMargin = PaddingValues(vertical = 11.dp, horizontal = 12.dp),
+                ) {
+                    Text(
+                        text = if (multi && selected.isNotEmpty()) "确定（${selected.size}）" else "确定",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+
 
 private data class VideoMeta(val aspect: Float, val durationMs: Long)
 
