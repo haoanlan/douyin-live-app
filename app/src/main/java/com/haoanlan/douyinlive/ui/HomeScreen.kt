@@ -348,7 +348,7 @@ private fun RoomsContent(
         isRefreshing = controller.refreshing,
         onRefresh = { scope.launch { controller.refreshRooms(true) } },
         pullToRefreshState = ptrState,
-        refreshTexts = listOf("下拉刷新", "松开刷新", "正在刷新…", "刷新完成"),
+        refreshTexts = listOf("下拉刷新", "松开刷新", "正在刷新", "刷新完成"),
         color = colors.primary,
         contentPadding = PaddingValues(top = topInset),
         modifier = Modifier.fillMaxSize(),
