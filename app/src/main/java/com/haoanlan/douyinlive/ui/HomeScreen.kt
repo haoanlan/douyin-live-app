@@ -556,6 +556,16 @@ private fun RoomsContent(
             }
         }
     }
+    // 下拉刷新指示器：画在下拉出来的空白处（表头下方）
+    if (pullProgress > 0.01f || controller.refreshing) {
+        PullIndicator(
+            progress = pullProgress,
+            refreshing = controller.refreshing,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = topInset + 10.dp),
+        )
+    }
     }
 }
 
@@ -773,17 +783,6 @@ private fun RoomCard(
                 )
             }
         }
-    }
-    // 下拉刷新指示器：画在下拉出来的空白处（表头下方）
-    if (pullProgress > 0.01f || controller.refreshing) {
-        PullIndicator(
-            progress = pullProgress,
-            refreshing = controller.refreshing,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = topInset + 10.dp),
-        )
-    }
     }
 }
 
