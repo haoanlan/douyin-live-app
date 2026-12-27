@@ -666,7 +666,8 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
             cutPlayer?.clearMediaItems()
             return@LaunchedEffect
         }
-        cutFileName = baseName(f.path) + "-cut"
+        val baseNameNoExt = baseName(f.path)
+        cutFileName = if (baseNameNoExt.endsWith("-cut")) baseNameNoExt else "$baseNameNoExt-cut"
         cutLoading = true
         val url = try {
             withContext(Dispatchers.IO) { Api.applyVideoId(f.path) }
