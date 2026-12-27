@@ -31,6 +31,7 @@ import com.haoanlan.douyinlive.ui.LoginScreen
 import com.haoanlan.douyinlive.ui.PlayerScreen
 import com.haoanlan.douyinlive.ui.RoomDetailScreen
 import com.haoanlan.douyinlive.ui.RoomSettingsScreen
+import com.haoanlan.douyinlive.ui.ToolScreen
 import com.haoanlan.douyinlive.ui.TextPreviewScreen
 import com.haoanlan.douyinlive.ui.theme.lerpColors
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
@@ -122,6 +123,10 @@ fun AppRoot() {
                             onOpenSettings = { rid -> route = "roomsettings:$rid" },
                         )
                     }
+                    current.startsWith("tool:") -> {
+                        val key = current.removePrefix("tool:")
+                        ToolScreen(controller, tool = key, onBack = { route = "home" })
+                    }
                     current.startsWith("roomsettings:") -> {
                         val id = current.removePrefix("roomsettings:")
                         RoomSettingsScreen(controller, roomId = id, onBack = { route = "detail:$id" })
@@ -131,6 +136,7 @@ fun AppRoot() {
                         initialTab = tab,
                         onTabSelected = { tab = it },
                         onOpenRoom = { id -> route = "detail:$id" },
+                        onOpenTool = { key -> route = "tool:$key" },
                         onAdd = { route = "add" },
                     )
                 }

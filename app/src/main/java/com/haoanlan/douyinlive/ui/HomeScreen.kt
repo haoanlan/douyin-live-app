@@ -107,6 +107,7 @@ fun HomeScreen(
     initialTab: Int,
     onTabSelected: (Int) -> Unit,
     onOpenRoom: (String) -> Unit,
+    onOpenTool: (String) -> Unit,
     onAdd: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -200,10 +201,11 @@ fun HomeScreen(
                         listState = listStates[0],
                         contentPadding = pagePadding,
                     )
-                    2 -> ProcessContent(
+                    2 -> ToolsContent(
                         controller = controller,
                         listState = listStates[1],
                         contentPadding = pagePadding,
+                        onOpenTool = onOpenTool,
                     )
                     3 -> FilesContent(
                         controller = controller,
@@ -357,12 +359,7 @@ private fun RoomsContent(
         columns = GridCells.Fixed(2),
         modifier = Modifier.fillMaxSize(),
         state = gridState,
-        contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            top = 0.dp,
-            bottom = contentPadding.calculateBottomPadding(),
-        ),
+        contentPadding = contentPadding,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -532,6 +529,12 @@ private fun RoomsContent(
         }
         if (shownRooms.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillParentMaxHeight(0.68f),
+                    contentAlignment = Alignment.Center,
+                ) {
                 if (q.isNotEmpty()) {
                     EmptyState(
                         iconRes = TablerOutline.drawable.tabler_ic_search_outline,
@@ -549,6 +552,7 @@ private fun RoomsContent(
                         iconRes = TablerOutline.drawable.tabler_ic_video_outline,
                         title = "正在加载直播间…",
                     )
+                }
                 }
             }
         }

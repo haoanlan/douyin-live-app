@@ -171,3 +171,102 @@ fun Api.danmaSseUrl(recorderId: String): String {
     val auth = URLEncoder.encode(passkey, "UTF-8")
     return base() + "/sse/recorder/danma?auth=$auth&id=" + URLEncoder.encode(recorderId, "UTF-8")
 }
+
+// ---------------- 视频处理工具 ----------------
+
+private fun Api.postTask(path: String, body: JSONObject): String {
+    val raw = request("POST", path, body = body, timeoutSeconds = 40)
+    val o = (unwrap(raw) as? JSONObject) ?: (raw as? JSONObject) ?: throw ApiException("返回格式异常")
+    return o.optString("taskId", "")
+}
+
+fun Api.mergeVideos(inputVideos: List<String>, keepFirstVideoMeta: Boolean = true): String =
+    postTask(
+        "/task/mergeVideo",
+        JSONObject()
+            .put("inputVideos", JSONArray(inputVideos))
+            .put(
+                "options",
+                JSONObject()
+                    .put("saveOriginPath", true)
+                    .put("keepFirstVideoMeta", keepFirstVideoMeta)
+            )
+    )
+
+fun Api.transcodeVideo(input: String, outputName: String): String =
+    postTask(
+        "/task/transcode",
+        JSONObject()
+            .put("input", input)
+            .put("outputName", outputName)
+            .put("ffmpegOptions", JSONObject())
+            .put(
+                "options",
+                JSONObject()
+                    .put("saveType", 1)
+                    .put("override", true)
+                    .put("removeOrigin", false)
+            )
+    )
+
+fun Api.flvRepair(input: String, output: String): String =
+    postTask(
+        "/task/flvRepair",
+        JSONObject()
+            .put("input", input)
+            .put("output", output)
+            .put("options", JSONObject().put("type", "bililive").put("saveType", 1))
+    )
+
+fun Api.cutVideo(input: String, output: String, ss: String, to: String): String {
+    val ff = JSONObject().put("ss", ss)
+    if (to.isNotBlank()) ff.put("to", to)
+    return postTask(
+        "/task/cut",
+        JSONObject()
+            .put("files", JSONObject().put("videoFilePath", input))
+            .put("output", output)
+            .put("ffmpegOptions", ff)
+            .put(
+                "options",
+                JSONObject()
+                    .put("saveType", 1)
+                    .put("override", true)
+            )
+    )
+}
+
+fun Api.biliUsers(): List<JSONObject> {
+    val raw = request("GET", "/user/list")
+    val arr = when {
+        raw is JSONArray -> raw
+        unwrap(raw) is JSONArray -> unwrap(raw) as JSONArray
+        else -> return emptyList()
+    }
+    val out = mutableListOf<JSONObject>()
+    for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { out.add(it) }
+    return out
+}
+
+fun Api.videoPresets(): List<JSONObject> {
+    val raw = request("GET", "/preset/video")
+    val arr = when {
+        raw is JSONArray -> raw
+        unwrap(raw) is JSONArray -> unwrap(raw) as JSONArray
+        else -> return emptyList()
+    }
+    val out = mutableListOf<JSONObject>()
+    for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { out.add(it) }
+    return out
+}
+
+fun Api.uploadToBili(uid: Int, videoPath: String, config: JSONObject): String =
+    postTask(
+        "/bili/upload",
+        JSONObject()
+            .put("uid", uid)
+            .put("videos", JSONArray(listOf(videoPath)))
+            .put("config", config)
+    )
+
+fun Api.fetchFileListing(path: String?): com.haoanlan.douyinlive.data.ServerFileListing = listFiles(path)

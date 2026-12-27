@@ -139,6 +139,12 @@ fun QueueContent(
         }
         if (shown.isEmpty()) {
             item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillParentMaxHeight(0.66f),
+                    contentAlignment = Alignment.Center,
+                ) {
                 when {
                     !controller.tasksLoaded -> EmptyState(
                         iconRes = TablerOutline.drawable.tabler_ic_list_check_outline,
@@ -164,6 +170,7 @@ fun QueueContent(
                         title = "没有出错的任务",
                         subtitle = "一切顺利，没有需要重试的任务",
                     )
+                }
                 }
             }
         }
@@ -228,83 +235,6 @@ fun QueueContent(
 }
 
 @Composable
-fun ProcessContent(
-    controller: AppController,
-    listState: LazyListState,
-    contentPadding: PaddingValues,
-) {
-    val colors = MiuixTheme.colorScheme
-    val scope = rememberCoroutineScope()
-    var killTarget by remember { mutableStateOf<QueueTaskItem?>(null) }
-
-    LaunchedEffect(Unit) {
-        controller.refreshTasks(silent = false)
-        while (true) {
-            delay(3000)
-            controller.refreshTasks(silent = true)
-        }
-    }
-
-    val shown = controller.tasks.filter { isVideoTask(it.type) }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        state = listState,
-        contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        items(shown, key = { it.taskId }) { task ->
-            TaskCard(
-                task = task,
-                busy = controller.busyTaskId == task.taskId,
-                onAction = { action ->
-                    if (action == "kill") killTarget = task
-                    else scope.launch { controller.taskAction(task, action) }
-                },
-            )
-        }
-        if (shown.isEmpty()) {
-            item {
-                EmptyState(
-                    iconRes = TablerOutline.drawable.tabler_ic_inbox_outline,
-                    title = if (!controller.tasksLoaded) "正在加载任务…" else "没有视频处理任务",
-                    subtitle = "压制、转码、上传类任务都会出现在这里",
-                )
-            }
-        }
-    }
-
-    WindowDialog(
-        show = killTarget != null,
-        title = "终止任务",
-        summary = "确定终止「${killTarget?.name ?: ""}」吗？已生成的文件不会删除。",
-        onDismissRequest = { killTarget = null },
-        onDismissFinished = { killTarget = null },
-    ) {
-        val dismiss = LocalDismissState.current
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            MiuixButton(
-                onClick = {
-                    val target = killTarget
-                    killTarget = null
-                    dismiss?.invoke()
-                    if (target != null) scope.launch { controller.taskAction(target, "kill") }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(color = colors.error, contentColor = colors.onError),
-                insideMargin = PaddingValues(vertical = 12.dp, horizontal = 16.dp),
-            ) { Text(text = "终止", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
-            MiuixButton(
-                onClick = { killTarget = null; dismiss?.invoke() },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(color = colors.surfaceContainerHigh, contentColor = colors.onSurfaceContainer),
-                insideMargin = PaddingValues(vertical = 12.dp, horizontal = 16.dp),
-            ) { Text(text = "取消", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
-        }
-    }
-}
-
-@Composable
 private fun QueueTab(label: String, count: Int, selected: Boolean, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     Column(
@@ -345,16 +275,6 @@ private fun QueueTab(label: String, count: Int, selected: Boolean, onClick: () -
         )
     }
 }
-
-/** 视频处理 = 压制/转码 + 文件上传，都属于处理类任务 */
-private fun isVideoTask(type: String): Boolean =
-    type.contains("ffmpeg", true) ||
-        type.contains("upload", true) ||
-        type.contains("bili", true) ||
-        type.contains("video", true) ||
-        type.contains("transcode", true) ||
-        type.contains("convert", true) ||
-        type.contains("handle", true)
 
 private val TASK_PREFIX = Regex("^[^:：]{1,10}[:：]\\s*")
 
