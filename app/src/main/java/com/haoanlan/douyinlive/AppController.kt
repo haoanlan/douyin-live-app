@@ -102,10 +102,22 @@ class AppController(private val app: Application) {
     var roomSettingsCache by mutableStateOf<Map<String, JSONObject>>(emptyMap())
         private set
 
+    private var warmingCaches = false
+
     suspend fun warmToolCaches(force: Boolean = false) {
+        if (warmingCaches) return
         if (!force && toolConfigCache != null && ffPresetCache != null && danmuPresetCache != null &&
             biliUsersCache != null && videoPresetsCache != null
         ) return
+        warmingCaches = true
+        try {
+            warmToolCachesInner()
+        } finally {
+            warmingCaches = false
+        }
+    }
+
+    private suspend fun warmToolCachesInner() {
         try {
             toolConfigCache = withContext(Dispatchers.IO) { Api.getConfig() }
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -144,12 +156,10 @@ class AppController(private val app: Application) {
             val cfg = withContext(Dispatchers.IO) { Api.getRecorderConfig(id) }
             if (cfg.length() > 0) {
                 roomSettingsCache = roomSettingsCache + (id to cfg)
-                if (settingsRoomId == null || settingsRoomId == id) {
-                    settingsRoomId = id
-                    settingsConfig = JSONObject(cfg.toString())
-                    settingsGlobal = toolConfigCache?.optJSONObject("recorder") ?: settingsGlobal
-                    settingsLoading = false
-                }
+                settingsRoomId = id
+                settingsConfig = JSONObject(cfg.toString())
+                settingsGlobal = toolConfigCache?.optJSONObject("recorder") ?: settingsGlobal
+                settingsLoading = false
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -472,6 +482,7 @@ class AppController(private val app: Application) {
         settingsGlobal = null
         settingsRoomId = null
         listError = null
+        listErrorStreak = 0
         tasksError = null
         actionError = null
         settingsError = null
@@ -639,9 +650,13 @@ class AppController(private val app: Application) {
         loggedIn = false
     }
 
+    private var listErrorStreak = 0
+
     suspend fun refreshRooms(fetchLive: Boolean, silent: Boolean = false) {
-        if (!silent) refreshing = true
-        listError = null
+        if (!silent) {
+            refreshing = true
+            listError = null
+        }
         try {
             val list = withContext(Dispatchers.IO) { Api.listRooms(false) }
             if (fetchLive) {
@@ -653,6 +668,8 @@ class AppController(private val app: Application) {
             // 参考上游：录制中 → 直播中 → 监听中 → 已暂停；同组内保持后端顺序（稳定排序，不抖动）
             rooms = list.map { r -> applyLive(r, updateLiving = fetchLive) }.sortedBy { it.visualSortRank }
             roomsLoaded = true
+            listErrorStreak = 0
+            listError = null
             // 首页/我的页的实时状态：队列任务数 + 服务器磁盘
             try {
                 val disk = withContext(Dispatchers.IO) { Api.diskSpace() }
@@ -674,9 +691,18 @@ class AppController(private val app: Application) {
             } catch (_: Exception) {
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
-     throw e
- } catch (e: Exception) {
-            if (isAuthError(e)) logout() else listError = e.message ?: "加载失败"
+            throw e
+        } catch (e: Exception) {
+            if (isAuthError(e)) {
+                logout()
+            } else if (!silent) {
+                listErrorStreak = 0
+                listError = e.message ?: "加载失败"
+            } else {
+                // 静默轮询偶尔一次网络抖动不弹错误条（连续 2 次才提示），避免老弹“连不上·重试”
+                listErrorStreak += 1
+                if (listErrorStreak >= 2) listError = e.message ?: "加载失败"
+            }
         } finally {
             if (!silent) refreshing = false
         }

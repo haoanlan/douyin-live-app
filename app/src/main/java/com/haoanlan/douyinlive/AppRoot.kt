@@ -87,6 +87,7 @@ fun AppRoot() {
             when {
                 controller.playerUrl != null -> controller.closePlayer()
                 controller.textPreviewTitle != null -> controller.closeTextPreview()
+                route.startsWith("roomsettings:") -> route = "detail:" + route.removePrefix("roomsettings:")
                 route != "home" -> route = "home"
             }
         }
@@ -100,10 +101,12 @@ fun AppRoot() {
                 transitionSpec = {
                     if (targetState == "login" || initialState == "login") {
                         fadeIn(tween(200)) togetherWith fadeOut(tween(160))
-                    } else if (targetState != "home") {
+                    } else if (navDepth(targetState) > navDepth(initialState)) {
+                        // 进二级页：新页从右进，旧页往左退
                         (slideInHorizontally(tween(280)) { it } + fadeIn(tween(160))) togetherWith
                             (slideOutHorizontally(tween(280)) { -it / 4 } + fadeOut(tween(160)))
                     } else {
+                        // 返回：新页从左回，旧页往右退
                         (slideInHorizontally(tween(280)) { -it / 4 } + fadeIn(tween(160))) togetherWith
                             (slideOutHorizontally(tween(280)) { it } + fadeOut(tween(160)))
                     }
@@ -154,4 +157,15 @@ fun AppRoot() {
             }
         }
     }
+}
+
+
+/** 二级页面层级：0 首页/登录，1 一级子页（详情/工具/播放），2 二级子页（直播间设置） */
+private fun navDepth(state: String): Int = when {
+    state == "home" || state == "login" -> 0
+    state.startsWith("roomsettings:") -> 2
+    state.startsWith("detail:") -> 1
+    state.startsWith("tool:") -> 1
+    state == "player" || state == "textpreview" || state == "recorder-settings" || state == "logs" -> 1
+    else -> 1
 }

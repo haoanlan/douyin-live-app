@@ -286,7 +286,9 @@ fun RecorderSettingsScreen(controller: AppController, onBack: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     val scope = rememberCoroutineScope()
     val backIcon = MiuixIcons.Symbol.ChevronBackward.toImageVector()
-    var cfg by remember { mutableStateOf<JSONObject?>(null) }
+    val cachedCfg = controller.toolConfigCache ?: controller.globalConfig
+    var cfg by remember { mutableStateOf<JSONObject?>(cachedCfg?.let { JSONObject(it.toString()) }) }
+    var dirty by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     var savedMsg by remember { mutableStateOf<String?>(null) }
@@ -296,11 +298,13 @@ fun RecorderSettingsScreen(controller: AppController, onBack: () -> Unit) {
 
     LaunchedEffect(Unit) {
         try {
-            cfg = withContext(Dispatchers.IO) { Api.getConfig() }
+            // 先用缓存立刻渲染；后台再拉最新配置（用户没改过才更新，避免覆盖正在编辑的内容）
+            val fresh = withContext(Dispatchers.IO) { Api.getConfig() }
+            if (fresh.length() > 0 && !dirty) cfg = fresh
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            loadError = e.message ?: "读取配置失败"
+            if (cfg == null) loadError = e.message ?: "读取配置失败"
         }
     }
 
@@ -363,6 +367,7 @@ fun RecorderSettingsScreen(controller: AppController, onBack: () -> Unit) {
                             val err = controller.saveConfig(c)
                             saving = false
                             savedOk = err == null
+                            if (err == null) dirty = false
                             savedMsg = err ?: "已保存（大部分设置需重新开始录制才生效）"
                         }
                     },
@@ -470,7 +475,10 @@ fun RecorderSettingsScreen(controller: AppController, onBack: () -> Unit) {
                                     field = field,
                                     cfg = c,
                                     onOpenPicker = { pickerField = field },
-                                    onChange = { cfg = it },
+                                    onChange = {
+                                        cfg = it
+                                        dirty = true
+                                    },
                                 )
                             }
                         }
@@ -506,6 +514,7 @@ fun RecorderSettingsScreen(controller: AppController, onBack: () -> Unit) {
                                 if (cur != null) {
                                     val v: Any = if (field.numericOption) value.toIntOrNull() ?: value else value
                                     cfg = recSet(cur, field.path, v)
+                                    dirty = true
                                 }
                                 pickerField = null
                                 dismiss?.invoke()
