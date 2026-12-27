@@ -115,7 +115,7 @@ fun Api.assetsDownloadUrl(fileId: String): String = base() + "/assets/download/"
 fun Api.previewFileText(path: String): String {
     val id = createFileDownload(path)
     val url = base() + "/assets/download/" + URLEncoder.encode(id, "UTF-8")
-    val client = okhttp3.OkHttpClient.Builder().readTimeout(20, java.util.concurrent.TimeUnit.SECONDS).build()
+    val client = InsecureTls.builder().readTimeout(20, java.util.concurrent.TimeUnit.SECONDS).build()
     val req = okhttp3.Request.Builder().url(url).apply {
         if (passkey.isNotEmpty()) header("Authorization", passkey)
     }.build()

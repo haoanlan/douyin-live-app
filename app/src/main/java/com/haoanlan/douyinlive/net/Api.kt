@@ -24,7 +24,7 @@ object Api {
 
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
-    private val client: OkHttpClient = OkHttpClient.Builder()
+    private val client: OkHttpClient = InsecureTls.builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)

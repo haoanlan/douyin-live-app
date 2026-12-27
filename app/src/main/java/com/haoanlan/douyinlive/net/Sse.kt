@@ -15,7 +15,7 @@ class SseConnection(
     private val onEvent: (String) -> Unit,
     private val onConnected: (Boolean) -> Unit = {},
 ) {
-    private val client = OkHttpClient.Builder()
+    private val client = InsecureTls.builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .build()
