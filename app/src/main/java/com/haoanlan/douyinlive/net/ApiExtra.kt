@@ -193,29 +193,29 @@ fun Api.mergeVideos(inputVideos: List<String>, keepFirstVideoMeta: Boolean = tru
             )
     )
 
-fun Api.transcodeVideo(input: String, outputName: String): String =
+fun Api.transcodeVideo(input: String, outputName: String, ffmpegOptions: JSONObject, removeOrigin: Boolean = false): String =
     postTask(
         "/task/transcode",
         JSONObject()
             .put("input", input)
             .put("outputName", outputName)
-            .put("ffmpegOptions", JSONObject())
+            .put("ffmpegOptions", ffmpegOptions)
             .put(
                 "options",
                 JSONObject()
                     .put("saveType", 1)
                     .put("override", true)
-                    .put("removeOrigin", false)
+                    .put("removeOrigin", removeOrigin)
             )
     )
 
-fun Api.flvRepair(input: String, output: String): String =
+fun Api.flvRepairFile(input: String, output: String, type: String = "bililive"): String =
     postTask(
         "/task/flvRepair",
         JSONObject()
             .put("input", input)
             .put("output", output)
-            .put("options", JSONObject().put("type", "bililive").put("saveType", 1))
+            .put("options", JSONObject().put("type", type).put("saveRadio", 1))
     )
 
 fun Api.cutVideo(input: String, output: String, ss: String, to: String): String {
@@ -236,8 +236,23 @@ fun Api.cutVideo(input: String, output: String, ss: String, to: String): String 
     )
 }
 
-fun Api.biliUsers(): List<JSONObject> {
-    val raw = request("GET", "/user/list")
+fun Api.syncFile(file: String, type: String, targetPath: String, aliyunpanDriveType: String?, removeOrigin: Boolean): String {
+    val body = JSONObject()
+        .put("file", file)
+        .put("type", type)
+        .put("targetPath", targetPath)
+        .put("options", JSONObject().put("removeOrigin", removeOrigin))
+    if (!aliyunpanDriveType.isNullOrBlank()) body.put("aliyunpanDriveType", aliyunpanDriveType)
+    val raw = request("POST", "/sync/sync", body = body, timeoutSeconds = 40)
+    return when (raw) {
+        is String -> raw
+        is JSONObject -> raw.optString("taskId", raw.toString())
+        else -> ""
+    }
+}
+
+private fun Api.objList(path: String): List<JSONObject> {
+    val raw = request("GET", path)
     val arr = when {
         raw is JSONArray -> raw
         unwrap(raw) is JSONArray -> unwrap(raw) as JSONArray
@@ -248,25 +263,15 @@ fun Api.biliUsers(): List<JSONObject> {
     return out
 }
 
-fun Api.videoPresets(): List<JSONObject> {
-    val raw = request("GET", "/preset/video")
-    val arr = when {
-        raw is JSONArray -> raw
-        unwrap(raw) is JSONArray -> unwrap(raw) as JSONArray
-        else -> return emptyList()
-    }
-    val out = mutableListOf<JSONObject>()
-    for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { out.add(it) }
-    return out
-}
+fun Api.biliUsers(): List<JSONObject> = objList("/user/list")
+fun Api.videoPresets(): List<JSONObject> = objList("/preset/video")
+fun Api.ffmpegPresets(): List<JSONObject> = objList("/preset/ffmpeg")
 
-fun Api.uploadToBili(uid: Int, videoPath: String, config: JSONObject): String =
+fun Api.uploadToBili(uid: Int, videos: List<String>, config: JSONObject): String =
     postTask(
         "/bili/upload",
         JSONObject()
             .put("uid", uid)
-            .put("videos", JSONArray(listOf(videoPath)))
+            .put("videos", JSONArray(videos))
             .put("config", config)
     )
-
-fun Api.fetchFileListing(path: String?): com.haoanlan.douyinlive.data.ServerFileListing = listFiles(path)

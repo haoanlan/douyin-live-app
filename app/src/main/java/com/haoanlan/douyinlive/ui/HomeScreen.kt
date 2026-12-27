@@ -342,8 +342,19 @@ private fun RoomsContent(
 
     val ptrState = rememberPullToRefreshState()
     var pullProgress by remember { mutableFloatStateOf(0f) }
+    var trackPull by remember { mutableStateOf(true) }
     val topInset = contentPadding.calculateTopPadding()
-    LaunchedEffect(controller.refreshing) { if (!controller.refreshing) pullProgress = 0f }
+    // 刷新中/刚刷新完：忽略库回报的进度（含收起动画），避免「正在刷新」与「下拉刷新」文字重叠闪一下
+    LaunchedEffect(controller.refreshing) {
+        if (controller.refreshing) {
+            trackPull = false
+            pullProgress = 0f
+        } else {
+            delay(450)
+            pullProgress = 0f
+            trackPull = true
+        }
+    }
     Box(modifier = Modifier.fillMaxSize()) {
     PullToRefresh(
         isRefreshing = controller.refreshing,
@@ -351,7 +362,7 @@ private fun RoomsContent(
         pullToRefreshState = ptrState,
         refreshTexts = listOf("", "", "", ""),
         color = Color.Transparent,
-        onPullProgress = { pullProgress = it },
+        onPullProgress = { if (trackPull) pullProgress = it },
         contentPadding = PaddingValues(top = topInset),
         modifier = Modifier.fillMaxSize(),
     ) {
@@ -559,7 +570,7 @@ private fun RoomsContent(
     }
     }
     // 下拉刷新指示器：画在下拉出来的空白处（表头下方）
-    if (pullProgress > 0.01f || controller.refreshing) {
+    if (controller.refreshing || (trackPull && pullProgress > 0.01f)) {
         PullIndicator(
             progress = pullProgress,
             refreshing = controller.refreshing,
@@ -802,7 +813,9 @@ private fun PullIndicator(progress: Float, refreshing: Boolean, modifier: Modifi
         label = "angle",
     )
     Row(
-        modifier = modifier.height(20.dp),
+        modifier = modifier
+            .width(96.dp)
+            .height(20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Canvas(modifier = Modifier.size(14.dp)) {

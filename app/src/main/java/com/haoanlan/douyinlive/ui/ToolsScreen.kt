@@ -45,9 +45,11 @@ import com.haoanlan.douyinlive.data.ServerFile
 import com.haoanlan.douyinlive.net.Api
 import com.haoanlan.douyinlive.net.biliUsers
 import com.haoanlan.douyinlive.net.cutVideo
-import com.haoanlan.douyinlive.net.flvRepair
+import com.haoanlan.douyinlive.net.ffmpegPresets
+import com.haoanlan.douyinlive.net.flvRepairFile
 import com.haoanlan.douyinlive.net.listFiles
 import com.haoanlan.douyinlive.net.mergeVideos
+import com.haoanlan.douyinlive.net.syncFile
 import com.haoanlan.douyinlive.net.transcodeVideo
 import com.haoanlan.douyinlive.net.uploadToBili
 import com.haoanlan.douyinlive.net.videoPresets
@@ -75,14 +77,16 @@ data class ToolDef(
     val title: String,
     val desc: String,
     val icon: Int,
+    val multi: Boolean,
 )
 
 val TOOLS = listOf(
-    ToolDef("merge", "视频合并", "把同一场的分段录像合并成一个文件", TablerOutline.drawable.tabler_ic_git_merge_outline),
-    ToolDef("transcode", "视频转码", "重新编码转成 mp4 等格式", TablerOutline.drawable.tabler_ic_transform_outline),
-    ToolDef("flv", "FLV 修复", "修复异常中断的 flv 录制文件", TablerOutline.drawable.tabler_ic_tool_outline),
-    ToolDef("cut", "视频切片", "按起止时间剪出一段", TablerOutline.drawable.tabler_ic_cut_outline),
-    ToolDef("upload", "文件上传", "用投稿预设上传视频到 B 站", TablerOutline.drawable.tabler_ic_upload_outline),
+    ToolDef("merge", "视频合并", "按顺序合并多个分段录像（流复制）", TablerOutline.drawable.tabler_ic_git_merge_outline, true),
+    ToolDef("transcode", "转码", "用视频预设转封装 / 重编码成 mp4", TablerOutline.drawable.tabler_ic_transform_outline, true),
+    ToolDef("flv", "FLV 修复", "修复异常的 FLV 录制文件", TablerOutline.drawable.tabler_ic_tool_outline, true),
+    ToolDef("cut", "视频切片", "按起止时间剪出一段", TablerOutline.drawable.tabler_ic_cut_outline, false),
+    ToolDef("sync", "文件同步", "把文件上传到网盘（阿里云盘等）", TablerOutline.drawable.tabler_ic_cloud_upload_outline, true),
+    ToolDef("upload", "B站上传", "用投稿预设上传视频到 B 站", TablerOutline.drawable.tabler_ic_upload_outline, true),
 )
 
 @Composable
@@ -161,11 +165,68 @@ private fun baseName(path: String): String {
     return if (dot > 0) name.substring(0, dot) else name
 }
 
-private fun defaultOutput(tool: String, firstPath: String): String = when (tool) {
-    "transcode" -> baseName(firstPath) + ".mp4"
-    "flv" -> baseName(firstPath) + "-fixed.mp4"
-    "cut" -> baseName(firstPath) + "-cut.mp4"
-    else -> ""
+private val SYNC_TYPES = listOf(
+    "aliyunpan" to "阿里云盘",
+    "baiduPCS" to "百度网盘",
+    "alist" to "AList",
+    "pan123" to "123 云盘",
+    "quark" to "夸克",
+    "copy" to "复制到本地目录",
+)
+
+@Composable
+private fun ChoiceRow(
+    label: String,
+    options: List<Pair<String, String>>,
+    value: String?,
+    onSelect: (String) -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    Column {
+        Text(text = label, fontSize = 12.sp, color = colors.onSurfaceVariantSummary)
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { (v, l) ->
+                val selected = value == v
+                MiuixButton(
+                    onClick = { onSelect(v) },
+                    colors = if (selected) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(
+                        color = colors.surfaceContainerHigh,
+                        contentColor = colors.onSurfaceContainer,
+                    ),
+                    minHeight = 32.dp,
+                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
+                ) {
+                    Text(text = l, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmallToggle(label: String, desc: String?, checked: Boolean, onToggle: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = colors.onSurface)
+            if (!desc.isNullOrEmpty()) {
+                Spacer(Modifier.height(2.dp))
+                Text(text = desc, fontSize = 11.sp, color = colors.onSurfaceVariantSummary)
+            }
+        }
+        MiuixButton(
+            onClick = onToggle,
+            colors = if (checked) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(
+                color = colors.surfaceContainerHigh,
+                contentColor = colors.onSurfaceVariantSummary,
+            ),
+            minHeight = 32.dp,
+            insideMargin = PaddingValues(horizontal = 14.dp, vertical = 5.dp),
+        ) {
+            Text(text = if (checked) "开启" else "关闭", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
 }
 
 @Composable
@@ -174,13 +235,21 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val def = TOOLS.firstOrNull { it.key == tool }
     val backIcon = MiuixIcons.Symbol.ChevronBackward.toImageVector()
-    val multi = tool == "merge"
+    val multi = def?.multi ?: true
+    val onlyFlv = tool == "flv"
 
     var picked by remember { mutableStateOf(listOf<ServerFile>()) }
     var pickerOpen by remember { mutableStateOf(false) }
-    var outputName by remember { mutableStateOf("") }
     var ss by remember { mutableStateOf("") }
     var to by remember { mutableStateOf("") }
+    var keepFirstMeta by remember { mutableStateOf(true) }
+    var removeOrigin by remember { mutableStateOf(false) }
+    var flvType by remember { mutableStateOf("bililive") }
+    var ffPresets by remember { mutableStateOf(listOf<JSONObject>()) }
+    var ffPresetId by remember { mutableStateOf<String?>(null) }
+    var syncType by remember { mutableStateOf("aliyunpan") }
+    var driveType by remember { mutableStateOf("resource") }
+    var targetPath by remember { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
     var users by remember { mutableStateOf(listOf<JSONObject>()) }
     var presets by remember { mutableStateOf(listOf<JSONObject>()) }
@@ -191,17 +260,24 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
     var resultMsg by remember { mutableStateOf("") }
 
     LaunchedEffect(tool) {
-        if (tool == "upload") {
-            try {
-                val (u, p) = withContext(Dispatchers.IO) { Api.biliUsers() to Api.videoPresets() }
-                users = u
-                presets = p
-                uid = (u.firstOrNull()?.optInt("uid") ?: 0).takeIf { it != 0 }
-                presetId = p.firstOrNull()?.optString("id")
-            } catch (e: Exception) {
-                resultOk = false
-                resultMsg = e.message ?: "加载账号/预设失败"
+        try {
+            when (tool) {
+                "transcode" -> {
+                    val p = withContext(Dispatchers.IO) { Api.ffmpegPresets() }
+                    ffPresets = p
+                    ffPresetId = p.firstOrNull()?.optString("id")
+                }
+                "upload" -> {
+                    val (u, p) = withContext(Dispatchers.IO) { Api.biliUsers() to Api.videoPresets() }
+                    users = u
+                    presets = p
+                    uid = (u.firstOrNull()?.optInt("uid") ?: 0).takeIf { it != 0 }
+                    presetId = p.firstOrNull()?.optString("id")
+                }
             }
+        } catch (e: Exception) {
+            resultOk = false
+            resultMsg = e.message ?: "加载预设失败"
         }
     }
 
@@ -243,12 +319,13 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            // 1. 输入文件
             item {
                 Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = if (multi) "分段文件（按顺序合并）" else "选择文件",
+                                text = "输入文件",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.onSurface,
@@ -263,13 +340,18 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                                 minHeight = 32.dp,
                                 insideMargin = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
                             ) {
-                                Text(text = if (picked.isEmpty()) "选择" else "重选", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text(text = if (picked.isEmpty()) "添加文件" else "修改", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                         if (picked.isEmpty()) {
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = if (tool == "upload") "还没选择要上传的视频" else "还没选择文件",
+                                text = when {
+                                    onlyFlv -> "仅支持 FLV 文件"
+                                    tool == "merge" -> "请选择至少两个视频文件"
+                                    tool == "cut" -> "请选择一个视频文件"
+                                    else -> "请选择视频文件"
+                                },
                                 fontSize = 12.sp,
                                 color = colors.onSurfaceVariantSummary,
                             )
@@ -301,19 +383,68 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                 }
             }
 
-            if (tool == "transcode" || tool == "flv" || tool == "cut") {
-                item {
-                    Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
-                        Column {
-                            TextField(
-                                value = outputName,
-                                onValueChange = { outputName = it },
-                                label = "输出文件名（不含目录）",
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            if (tool == "cut") {
+            // 2. 设置
+            item {
+                Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
+                    Column {
+                        Text(
+                            text = "设置",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onSurface,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        when (tool) {
+                            "merge" -> {
+                                SmallToggle(
+                                    label = "保留首个视频元数据",
+                                    desc = "输出沿用第一个文件的标题/时间等信息",
+                                    checked = keepFirstMeta,
+                                    onToggle = { keepFirstMeta = !keepFirstMeta },
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = "保存位置：按首个视频所在文件夹自动命名",
+                                    fontSize = 11.sp,
+                                    color = colors.onSurfaceVariantSummary,
+                                )
+                            }
+                            "transcode" -> {
+                                ChoiceRow(
+                                    label = "视频预设（编码器）",
+                                    options = ffPresets.map { it.optString("id") to it.optString("name", it.optString("id")) },
+                                    value = ffPresetId,
+                                    onSelect = { ffPresetId = it },
+                                )
                                 Spacer(Modifier.height(10.dp))
+                                SmallToggle(
+                                    label = "转换完成后移除源文件",
+                                    desc = "仅在转换任务完成后处理源文件",
+                                    checked = removeOrigin,
+                                    onToggle = { removeOrigin = !removeOrigin },
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = "输出文件名：原名.mp4，覆盖已有文件，保存到源文件所在文件夹",
+                                    fontSize = 11.sp,
+                                    color = colors.onSurfaceVariantSummary,
+                                )
+                            }
+                            "flv" -> {
+                                ChoiceRow(
+                                    label = "修复方式",
+                                    options = listOf("bililive" to "录播姬", "mesio" to "mesio"),
+                                    value = flvType,
+                                    onSelect = { flvType = it },
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = "保存位置：源文件所在文件夹，原名.mp4",
+                                    fontSize = 11.sp,
+                                    color = colors.onSurfaceVariantSummary,
+                                )
+                            }
+                            "cut" -> {
                                 TextField(
                                     value = ss,
                                     onValueChange = { ss = it },
@@ -329,72 +460,78 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = "输出文件名：原名-cut.mp4，保存到源文件所在文件夹",
+                                    fontSize = 11.sp,
+                                    color = colors.onSurfaceVariantSummary,
+                                )
+                            }
+                            "sync" -> {
+                                ChoiceRow(
+                                    label = "同步网盘",
+                                    options = SYNC_TYPES,
+                                    value = syncType,
+                                    onSelect = { syncType = it },
+                                )
+                                if (syncType == "aliyunpan") {
+                                    Spacer(Modifier.height(10.dp))
+                                    ChoiceRow(
+                                        label = "上传位置",
+                                        options = listOf("resource" to "资源库", "backup" to "备份盘"),
+                                        value = driveType,
+                                        onSelect = { driveType = it },
+                                    )
+                                }
+                                Spacer(Modifier.height(10.dp))
+                                TextField(
+                                    value = targetPath,
+                                    onValueChange = { targetPath = it },
+                                    label = "目标路径（留空用网盘默认位置）",
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                SmallToggle(
+                                    label = "上传完成后移除源文件",
+                                    desc = "仅在同步任务完成后处理源文件",
+                                    checked = removeOrigin,
+                                    onToggle = { removeOrigin = !removeOrigin },
+                                )
+                            }
+                            "upload" -> {
+                                TextField(
+                                    value = title,
+                                    onValueChange = { title = it },
+                                    label = "稿件标题（留空用预设标题）",
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                if (users.isEmpty()) {
+                                    Text(text = "网页端还没有登录 B 站账号", fontSize = 12.sp, color = colors.error)
+                                } else {
+                                    ChoiceRow(
+                                        label = "投稿账号",
+                                        options = users.map { it.optInt("uid").toString() to it.optString("name", "UID") },
+                                        value = uid?.toString(),
+                                        onSelect = { uid = it.toIntOrNull() },
+                                    )
+                                }
+                                Spacer(Modifier.height(12.dp))
+                                ChoiceRow(
+                                    label = "投稿预设",
+                                    options = presets.map { it.optString("id") to it.optString("name", it.optString("id")) },
+                                    value = presetId,
+                                    onSelect = { presetId = it },
+                                )
                             }
                         }
                     }
                 }
             }
 
-            if (tool == "upload") {
-                item {
-                    Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
-                        Column {
-                            TextField(
-                                value = title,
-                                onValueChange = { title = it },
-                                label = "稿件标题（留空用预设标题）",
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            Text(text = "投稿账号", fontSize = 12.sp, color = colors.onSurfaceVariantSummary)
-                            Spacer(Modifier.height(6.dp))
-                            if (users.isEmpty()) {
-                                Text(text = "网页端还没有登录 B 站账号", fontSize = 12.sp, color = colors.error)
-                            } else {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    users.forEach { u ->
-                                        val uId = u.optInt("uid")
-                                        val selected = uid == uId
-                                        MiuixButton(
-                                            onClick = { uid = uId },
-                                            colors = if (selected) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(
-                                                color = colors.surfaceContainerHigh,
-                                                contentColor = colors.onSurfaceContainer,
-                                            ),
-                                            minHeight = 32.dp,
-                                            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
-                                        ) {
-                                            Text(text = u.optString("name", "UID $uId"), fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                        }
-                                    }
-                                }
-                            }
-                            Spacer(Modifier.height(12.dp))
-                            Text(text = "投稿预设", fontSize = 12.sp, color = colors.onSurfaceVariantSummary)
-                            Spacer(Modifier.height(6.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                presets.forEach { p ->
-                                    val pid = p.optString("id")
-                                    val selected = presetId == pid
-                                    MiuixButton(
-                                        onClick = { presetId = pid },
-                                        colors = if (selected) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(
-                                            color = colors.surfaceContainerHigh,
-                                            contentColor = colors.onSurfaceContainer,
-                                        ),
-                                        minHeight = 32.dp,
-                                        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
-                                    ) {
-                                        Text(text = p.optString("name", pid), fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
+            // 3. 提交
             item {
                 MiuixButton(
                     onClick = {
@@ -405,7 +542,7 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                             resultMsg = "先选择文件"
                             return@MiuixButton
                         }
-                        if (multi && picked.size < 2) {
+                        if ((tool == "merge" || tool == "cut") && picked.size < 2 && tool == "merge") {
                             resultOk = false
                             resultMsg = "合并至少需要两个文件"
                             return@MiuixButton
@@ -413,6 +550,11 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                         if (tool == "cut" && ss.isBlank()) {
                             resultOk = false
                             resultMsg = "切片需要填写开始时间"
+                            return@MiuixButton
+                        }
+                        if (tool == "transcode" && ffPresetId == null) {
+                            resultOk = false
+                            resultMsg = "还没有视频预设，请先在网页端创建"
                             return@MiuixButton
                         }
                         if (tool == "upload" && (uid == null || presetId == null)) {
@@ -425,33 +567,40 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                         resultMsg = ""
                         scope.launch {
                             try {
-                                val taskId = withContext(Dispatchers.IO) {
+                                val count = picked.size
+                                withContext(Dispatchers.IO) {
                                     when (tool) {
-                                        "merge" -> Api.mergeVideos(picked.map { it.path })
-                                        "transcode" -> Api.transcodeVideo(
-                                            first.path,
-                                            outputName.ifBlank { defaultOutput(tool, first.path) },
-                                        )
-                                        "flv" -> Api.flvRepair(
-                                            first.path,
-                                            outputName.ifBlank { defaultOutput(tool, first.path) },
-                                        )
-                                        "cut" -> Api.cutVideo(
-                                            first.path,
-                                            outputName.ifBlank { defaultOutput(tool, first.path) },
-                                            ss.trim(),
-                                            to.trim(),
-                                        )
+                                        "merge" -> Api.mergeVideos(picked.map { it.path }, keepFirstMeta)
+                                        "transcode" -> {
+                                            val cfg = ffPresets.firstOrNull { it.optString("id") == ffPresetId }
+                                                ?.optJSONObject("config") ?: JSONObject()
+                                            picked.forEach { f ->
+                                                Api.transcodeVideo(f.path, baseName(f.path) + ".mp4", cfg, removeOrigin)
+                                            }
+                                        }
+                                        "flv" -> picked.forEach { f ->
+                                            Api.flvRepairFile(f.path, baseName(f.path) + ".mp4", flvType)
+                                        }
+                                        "cut" -> Api.cutVideo(first.path, baseName(first.path) + "-cut.mp4", ss.trim(), to.trim())
+                                        "sync" -> picked.forEach { f ->
+                                            Api.syncFile(
+                                                f.path,
+                                                syncType,
+                                                targetPath.trim(),
+                                                if (syncType == "aliyunpan") driveType else null,
+                                                removeOrigin,
+                                            )
+                                        }
                                         else -> {
                                             val preset = presets.firstOrNull { it.optString("id") == presetId }
                                             val config = JSONObject(preset?.optJSONObject("config")?.toString() ?: "{}")
                                             if (title.isNotBlank()) config.put("title", title.trim())
-                                            Api.uploadToBili(uid!!, first.path, config)
+                                            Api.uploadToBili(uid!!, picked.map { it.path }, config)
                                         }
                                     }
                                 }
                                 resultOk = true
-                                resultMsg = if (taskId.isNotBlank()) "已加入队列（任务 ${taskId.take(8)}…），进度看队列页" else "已加入队列，进度看队列页"
+                                resultMsg = "已提交 $count 个任务，进度去队列页看"
                             } catch (e: Exception) {
                                 resultOk = false
                                 resultMsg = e.message ?: "提交失败"
@@ -467,15 +616,16 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                     colors = ButtonDefaults.buttonColorsPrimary(),
                     insideMargin = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 ) {
+                    val verb = when (tool) {
+                        "merge" -> "开始合并"
+                        "transcode" -> "开始转码"
+                        "flv" -> "开始修复"
+                        "cut" -> "开始切片"
+                        "sync" -> "开始上传"
+                        else -> "开始上传"
+                    }
                     Text(
-                        text = when {
-                            running -> "提交中…"
-                            tool == "merge" -> "开始合并"
-                            tool == "transcode" -> "开始转码"
-                            tool == "flv" -> "开始修复"
-                            tool == "cut" -> "开始切片"
-                            else -> "开始上传"
-                        },
+                        text = if (running) "提交中…" else "$verb（${picked.size} 个文件）",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -498,14 +648,12 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
     if (pickerOpen) {
         FilePickerDialog(
             multi = multi,
+            onlyFlv = onlyFlv,
             initialPicked = picked,
             onDismiss = { pickerOpen = false },
             onConfirm = { files ->
                 picked = files
                 pickerOpen = false
-                val f = files.firstOrNull()
-                if (f != null && outputName.isBlank()) outputName = defaultOutput(tool, f.path)
-                if (f != null && title.isBlank() && tool == "upload") title = baseName(f.path)
             },
         )
     }
@@ -514,12 +662,12 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
 @Composable
 private fun FilePickerDialog(
     multi: Boolean,
+    onlyFlv: Boolean,
     initialPicked: List<ServerFile>,
     onDismiss: () -> Unit,
     onConfirm: (List<ServerFile>) -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    val scope = rememberCoroutineScope()
     var currentPath by remember { mutableStateOf<String?>(null) }
     var parentPath by remember { mutableStateOf<String?>(null) }
     var entries by remember { mutableStateOf(listOf<ServerFile>()) }
@@ -572,6 +720,10 @@ private fun FilePickerDialog(
                     error != null -> Text(text = error ?: "", fontSize = 12.sp, color = colors.error, modifier = Modifier.padding(10.dp))
                     entries.isEmpty() -> Text(text = "空目录", fontSize = 12.sp, color = colors.onSurfaceVariantSummary, modifier = Modifier.padding(10.dp))
                     else -> entries.forEach { f ->
+                        val visible = if (f.isDirectory) true else {
+                            f.isVideo && (!onlyFlv || f.name.endsWith(".flv", ignoreCase = true))
+                        }
+                        if (!visible) return@forEach
                         if (f.isDirectory) {
                             Row(
                                 modifier = Modifier
@@ -584,7 +736,7 @@ private fun FilePickerDialog(
                                 Spacer(Modifier.width(6.dp))
                                 Text(text = f.name, fontSize = 13.sp, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                        } else if (f.isVideo) {
+                        } else {
                             val index = selected.indexOfFirst { it.path == f.path }
                             val isSel = index >= 0
                             Row(
