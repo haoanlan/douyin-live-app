@@ -130,6 +130,8 @@ class AppController(private val app: Application) {
     var filesSelectMode by mutableStateOf(false)
     var selectedPaths by mutableStateOf<Set<String>>(emptySet())
     var filesQuery by mutableStateOf("")
+    var filesScrollIndex by mutableStateOf(0)
+    var filesScrollOffset by mutableStateOf(0)
 
     // ---- 播放 ----
     var playerUrl by mutableStateOf<String?>(null)
@@ -360,6 +362,8 @@ class AppController(private val app: Application) {
         tasksLoaded = false
         filesSelectMode = false
         selectedPaths = emptySet()
+        filesScrollIndex = 0
+        filesScrollOffset = 0
         fileListing = null
         filesLoading = false
         filesError = null
@@ -478,6 +482,24 @@ class AppController(private val app: Application) {
             if (isAuthError(e)) logout() else globalConfigError = e.message ?: "读取配置失败"
         } finally {
             globalConfigLoading = false
+        }
+    }
+
+    /** 整份 /config 保存（录制设置页用） */
+    suspend fun saveConfig(config: JSONObject): String? {
+        globalConfigSaving = true
+        globalConfigError = null
+        try {
+            withContext(Dispatchers.IO) { Api.putConfig(config) }
+            globalConfig = config
+            return null
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (isAuthError(e)) logout() else globalConfigError = e.message ?: "保存失败"
+            return e.message ?: "保存失败"
+        } finally {
+            globalConfigSaving = false
         }
     }
 

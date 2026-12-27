@@ -507,10 +507,15 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
     var cutEndMs by remember { mutableStateOf(0L) }
     var cutPosMs by remember { mutableStateOf(0L) }
     var cutPlaying by remember { mutableStateOf(false) }
-    var cutFrames by remember { mutableStateOf(listOf<ImageBitmap>()) }
+    var cutFramePool by remember { mutableStateOf(listOf<ImageBitmap>()) }
     var cutFramesLoading by remember { mutableStateOf(false) }
-    var cutFrameCount by remember { mutableStateOf(12) }
+    var cutFrameCount by remember { mutableStateOf(8) }
     var cutWaveform by remember { mutableStateOf<FloatArray?>(null) }
+    var cutAspect by remember { mutableStateOf<Float?>(null) }
+    var cutPoolUrl by remember { mutableStateOf<String?>(null) }
+    var cfgLoaded by remember { mutableStateOf(false) }
+    val cutPoolTarget = if (cutFrameCount > 16) 32 else 16
+    val cutFrames = remember(cutFramePool, cutFrameCount) { sampleFrames(cutFramePool, cutFrameCount) }
     val cutPlayer = remember(tool) {
         if (tool == "cut") ExoPlayer.Builder(context).build().apply { playWhenReady = false } else null
     }
@@ -523,24 +528,25 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
             val cfg = withContext(Dispatchers.IO) { runCatching { Api.getConfig() }.getOrNull() }
             val toolCfg = cfg?.optJSONObject("tool")
             when (tool) {
-                "transcode" -> {
-                    val (fp, dp) = withContext(Dispatchers.IO) {
-                        Api.ffmpegPresetOptions() to Api.danmuPresets()
-                    }
+                "transcode", "cut" -> {
+                    val fp = withContext(Dispatchers.IO) { Api.ffmpegPresetOptions() }
                     ffPresetOptions = fp
                     val home = toolCfg?.optJSONObject("home")
                     homeCfg = home
                     ffPresetId = home?.optString("ffmpegPresetId")?.takeIf { id -> fp.any { it.id == id } }
                         ?: fp.firstOrNull()?.id
-                    danmuPresets = dp
-                    danmaPresetId = home?.optString("danmuPresetId")?.takeIf { id -> dp.any { it.optString("id") == id } }
-                        ?: dp.firstOrNull()?.optString("id")
-                    toolCfg?.optJSONObject("video2mp4")?.let { v ->
-                        saveType = v.optInt("saveRadio", 1).toString()
-                        savePath = v.optString("savePath", "")
-                        overrideFile = v.optBoolean("override", true)
-                        removeOrigin = v.optBoolean("removeOrigin", false)
-                        hotProgress = v.optBoolean("hotProgress", false)
+                    if (tool == "transcode") {
+                        val dp = withContext(Dispatchers.IO) { Api.danmuPresets() }
+                        danmuPresets = dp
+                        danmaPresetId = home?.optString("danmuPresetId")?.takeIf { id -> dp.any { it.optString("id") == id } }
+                            ?: dp.firstOrNull()?.optString("id")
+                        toolCfg?.optJSONObject("video2mp4")?.let { v ->
+                            saveType = v.optInt("saveRadio", 1).toString()
+                            savePath = v.optString("savePath", "")
+                            overrideFile = v.optBoolean("override", true)
+                            removeOrigin = v.optBoolean("removeOrigin", false)
+                            hotProgress = v.optBoolean("hotProgress", false)
+                        }
                     }
                 }
                 "merge" -> {
@@ -565,11 +571,13 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                     presetId = p.firstOrNull()?.optString("id")
                 }
             }
+            cfgLoaded = true
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             resultOk = false
             resultMsg = e.message ?: "加载预设失败"
+            cfgLoaded = true
         }
     }
 
@@ -584,6 +592,10 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
         cutStartMs = 0L
         cutEndMs = 0L
         cutPosMs = 0L
+        cutFramePool = emptyList()
+        cutPoolUrl = null
+        cutWaveform = null
+        cutAspect = null
         if (f == null) {
             cutPlayer?.stop()
             cutPlayer?.clearMediaItems()
@@ -618,6 +630,11 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                 if (cutDurationMs != d) cutDurationMs = d
                 if (cutEndMs <= 0L || cutEndMs > d) cutEndMs = d
             }
+            val vs = p.videoSize
+            if (vs.height > 0 && vs.width > 0) {
+                val a = vs.width.toFloat() / vs.height.toFloat()
+                if (cutAspect != a) cutAspect = a
+            }
             if (cutPlaying) {
                 val pos = p.currentPosition
                 if (cutEndMs > cutStartMs && pos >= cutEndMs) {
@@ -641,21 +658,24 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
         }
     }
 
-    // 切片：抽帧生成缩略图带；取不到画面就退到服务端波形
-    LaunchedEffect(tool, cutUrl, cutFrameCount) {
+    // 切片：抽帧池（16 或 32 张）；帧数在池内取样不重新抽帧；抽不到退到服务端波形
+    LaunchedEffect(tool, cutUrl, cutPoolTarget) {
         val url = cutUrl
         if (tool != "cut" || url == null) {
-            cutFrames = emptyList()
+            cutFramePool = emptyList()
             cutWaveform = null
             return@LaunchedEffect
         }
+        // 池子够用就不重新抽帧（帧数在池内取样）
+        if (cutPoolUrl == url && cutFramePool.size >= cutPoolTarget) return@LaunchedEffect
         cutFramesLoading = true
-        cutFrames = emptyList()
-        cutWaveform = null
-        val frames = loadCutFrames(url, cutFrameCount)
-        cutFrames = frames
+        val frames = loadCutFrames(url, cutPoolTarget)
         cutFramesLoading = false
-        if (frames.isEmpty()) {
+        if (frames.isNotEmpty()) {
+            cutFramePool = frames
+            cutPoolUrl = url
+        } else {
+            cutFramePool = emptyList()
             val path = picked.firstOrNull()?.path
             if (path != null) {
                 val peaks = withContext(Dispatchers.IO) { runCatching { Api.extractPeaks(path) }.getOrNull() }
@@ -694,9 +714,9 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
             resultMsg = "请填写输出目录和输出文件名"
             return
         }
-        if (tool == "transcode" && ffPresetId == null) {
+        if ((tool == "transcode" || tool == "cut") && ffPresetId == null) {
             resultOk = false
-            resultMsg = "还没有视频预设，请先在网页端创建"
+            resultMsg = "请选择视频预设"
             return
         }
         if ((tool == "transcode" || tool == "flv") && saveType == "2" && savePath.isBlank()) {
@@ -775,9 +795,12 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                             )
                         }
                         "cut" -> {
-                            val s = String.format(Locale.US, "%.3f", cutStartMs / 1000.0)
-                            val e = String.format(Locale.US, "%.3f", cutEndMs / 1000.0)
-                            Api.cutVideo(first.path, baseName(first.path) + "-cut.mp4", s, e)
+                            val preset = ffPresetOptions.firstOrNull { it.id == ffPresetId }?.config
+                                ?: throw ApiException("请选择视频预设")
+                            val ff = JSONObject(preset.toString())
+                                .put("ss", String.format(Locale.US, "%.3f", cutStartMs / 1000.0))
+                                .put("to", String.format(Locale.US, "%.3f", cutEndMs / 1000.0))
+                            Api.cutVideo(first.path, baseName(first.path) + "-cut.mp4", ff)
                         }
                         "sync" -> picked.forEach { f ->
                             Api.syncFile(
@@ -844,6 +867,19 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                }
+                if (tool == "cut" && picked.isNotEmpty()) {
+                    Text(
+                        text = "换视频",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(colors.primary.copy(alpha = 0.12f))
+                            .clickable { pickerOpen = true }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
                 }
             }
         },
@@ -917,6 +953,7 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                 .padding(horizontal = 16.dp),
         ) {
             Spacer(Modifier.height(6.dp))
+            if (!(tool == "cut" && picked.isNotEmpty())) {
             // 文件区：固定高度，超出内部滚动，不撑动整页
             Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
@@ -1024,6 +1061,8 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                     }
                 }
             }
+            }
+
             Spacer(Modifier.height(10.dp))
             Column(
                 modifier = Modifier
@@ -1033,76 +1072,84 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                 if (tool == "cut" && picked.isNotEmpty()) {
                     Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
                         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                            // 预览画面（点画面播放/暂停）
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(16f / 9f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Color.Black)
-                                    .clickable { if (cutUrl != null) cutPlaying = !cutPlaying },
+                            // 预览画面（按视频比例，限制最大高度；点画面播放/暂停）
+                            val aspect = (cutAspect ?: (16f / 9f)).coerceIn(0.35f, 3f)
+                            BoxWithConstraints(
+                                modifier = Modifier.fillMaxWidth(),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                if (cutUrl != null && cutPlayer != null) {
-                                    AndroidView(
-                                        factory = { ctx ->
-                                            PlayerView(ctx).apply {
-                                                useController = false
-                                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                                player = cutPlayer
+                                val maxH = 280.dp
+                                val boxW = if (aspect >= 1f) maxWidth else minOf(maxWidth, maxH * aspect)
+                                val boxH = if (aspect >= 1f) minOf(maxH, maxWidth / aspect) else maxH
+                                Box(
+                                    modifier = Modifier
+                                        .size(boxW, boxH)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color.Black)
+                                        .clickable { if (cutUrl != null) cutPlaying = !cutPlaying },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (cutUrl != null && cutPlayer != null) {
+                                        AndroidView(
+                                            factory = { ctx ->
+                                                PlayerView(ctx).apply {
+                                                    useController = false
+                                                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                                    player = cutPlayer
+                                                }
+                                            },
+                                            modifier = Modifier.fillMaxSize(),
+                                            onRelease = { it.player = null },
+                                        )
+                                        if (!cutPlaying) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(34.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color.Black.copy(alpha = 0.42f)),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Image(
+                                                    painter = painterResource(TablerOutline.drawable.tabler_ic_player_play_outline),
+                                                    contentDescription = "播放",
+                                                    colorFilter = ColorFilter.tint(Color.White),
+                                                    modifier = Modifier.size(16.dp),
+                                                )
                                             }
-                                        },
-                                        modifier = Modifier.fillMaxSize(),
-                                        onRelease = { it.player = null },
-                                    )
-                                    if (!cutPlaying) {
-                                        Box(
+                                        }
+                                        Row(
                                             modifier = Modifier
-                                                .size(40.dp)
-                                                .clip(CircleShape)
-                                                .background(Color.Black.copy(alpha = 0.42f)),
-                                            contentAlignment = Alignment.Center,
+                                                .align(Alignment.BottomStart)
+                                                .fillMaxWidth()
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))
+                                                    )
+                                                )
+                                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            Image(
-                                                painter = painterResource(TablerOutline.drawable.tabler_ic_player_play_outline),
-                                                contentDescription = "播放",
-                                                colorFilter = ColorFilter.tint(Color.White),
-                                                modifier = Modifier.size(20.dp),
+                                            Text(
+                                                text = formatCut(cutPosMs),
+                                                fontSize = 10.sp,
+                                                color = Color.White,
+                                            )
+                                            Spacer(Modifier.weight(1f))
+                                            Text(
+                                                text = formatCut(cutDurationMs),
+                                                fontSize = 10.sp,
+                                                color = Color.White.copy(alpha = 0.85f),
                                             )
                                         }
-                                    }
-                                    Row(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomStart)
-                                            .fillMaxWidth()
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))
-                                                )
-                                            )
-                                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
+                                    } else if (cutLoading) {
+                                        Text(text = "正在加载预览…", fontSize = 12.sp, color = Color.White.copy(alpha = 0.75f))
+                                    } else {
                                         Text(
-                                            text = formatCut(cutPosMs),
-                                            fontSize = 10.sp,
-                                            color = Color.White,
-                                        )
-                                        Spacer(Modifier.weight(1f))
-                                        Text(
-                                            text = formatCut(cutDurationMs),
-                                            fontSize = 10.sp,
-                                            color = Color.White.copy(alpha = 0.85f),
+                                            text = cutError ?: "暂无画面",
+                                            fontSize = 12.sp,
+                                            color = Color.White.copy(alpha = 0.75f),
                                         )
                                     }
-                                } else if (cutLoading) {
-                                    Text(text = "正在加载预览…", fontSize = 12.sp, color = Color.White.copy(alpha = 0.75f))
-                                } else {
-                                    Text(
-                                        text = cutError ?: "暂无画面",
-                                        fontSize = 12.sp,
-                                        color = Color.White.copy(alpha = 0.75f),
-                                    )
                                 }
                             }
                             Spacer(Modifier.height(8.dp))
@@ -1110,7 +1157,7 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(
                                     modifier = Modifier
-                                        .size(34.dp)
+                                        .size(30.dp)
                                         .clip(CircleShape)
                                         .background(colors.primary)
                                         .clickable { if (cutUrl != null) cutPlaying = !cutPlaying },
@@ -1123,7 +1170,7 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                                         ),
                                         contentDescription = if (cutPlaying) "暂停" else "播放",
                                         colorFilter = ColorFilter.tint(colors.onPrimary),
-                                        modifier = Modifier.size(16.dp),
+                                        modifier = Modifier.size(14.dp),
                                     )
                                 }
                                 Spacer(Modifier.width(8.dp))
@@ -1159,7 +1206,7 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                                 Spacer(Modifier.weight(1f))
                                 StepChip("−") { cutFrameCount = (cutFrameCount - 2).coerceAtLeast(4) }
                                 Spacer(Modifier.width(6.dp))
-                                StepChip("+") { cutFrameCount = (cutFrameCount + 2).coerceAtMost(48) }
+                                StepChip("+") { cutFrameCount = (cutFrameCount + 2).coerceAtMost(32) }
                             }
                             Spacer(Modifier.height(6.dp))
                             CutRangeBar(
@@ -1225,11 +1272,31 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                                     },
                                 )
                             }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "片段时长 ${formatCut((cutEndMs - cutStartMs).coerceAtLeast(0L))}",
+                                fontSize = 11.sp,
+                                color = colors.onSurfaceVariantSummary,
+                            )
                         }
                     }
                     Spacer(Modifier.height(10.dp))
                 }
-                if (tool != "cut") ToolSection(title = "设置") {
+                if (!cfgLoaded) {
+                    ToolSection(title = "设置") {
+                        Text(text = "正在读取设置…", fontSize = 13.sp, color = colors.onSurfaceVariantSummary)
+                    }
+                } else if (tool == "cut") {
+                    ToolSection(title = "导出") {
+                        SelectField(
+                            label = "视频预设",
+                            options = ffPresetOptions.map { it.id to it.label },
+                            value = ffPresetId,
+                            emptyHint = "没有预设",
+                            onSelect = { ffPresetId = it },
+                        )
+                    }
+                } else ToolSection(title = "设置") {
                     when (tool) {
                         "merge" -> {
                             SwitchRow(
@@ -1489,27 +1556,29 @@ private fun CutRangeBar(
     val onStartNow by rememberUpdatedState(onStartChange)
     val onEndNow by rememberUpdatedState(onEndChange)
     val onPosNow by rememberUpdatedState(onPositionChange)
+    val colors = MiuixTheme.colorScheme
 
-    BoxWithConstraints(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(58.dp)
+            .height(56.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.surfaceContainerHigh)
             .pointerInput(durationMs) {
-                val insetPx = 6.dp.toPx()
-                val contentW = (size.width - insetPx * 2f).coerceAtLeast(1f)
+                val fullW = size.width.toFloat().coerceAtLeast(1f)
                 var active = 0
                 var baseStart = 0L
                 var baseEnd = 0L
                 var dragPx = 0f
                 detectDragGestures(
                     onDragStart = { pos ->
-                        val localX = pos.x - insetPx
+                        val localX = pos.x
                         val dur = durationNow.coerceAtLeast(1L)
-                        val sx = startNow.toFloat() / dur * contentW
-                        val ex = endNow.toFloat() / dur * contentW
+                        val sx = startNow.toFloat() / dur * fullW
+                        val ex = endNow.toFloat() / dur * fullW
                         val ds = abs(localX - sx)
                         val de = abs(localX - ex)
-                        val threshold = 30.dp.toPx()
+                        val threshold = 26.dp.toPx()
                         active = when {
                             ds <= threshold && ds <= de -> 1
                             de <= threshold -> 2
@@ -1520,25 +1589,25 @@ private fun CutRangeBar(
                         baseEnd = endNow
                         dragPx = 0f
                         if (active == 3) {
-                            onPosNow(((localX / contentW).coerceIn(0f, 1f) * dur).toLong())
+                            onPosNow(((localX / fullW).coerceIn(0f, 1f) * dur).toLong())
                         }
                     },
                     onDrag = { change, drag ->
                         if (active != 0) {
                             change.consume()
-                            val localX = change.position.x - insetPx
+                            val localX = change.position.x
                             val dur = durationNow.coerceAtLeast(1L)
                             when (active) {
                                 1, 2 -> {
                                     dragPx += drag.x
-                                    val delta = (dragPx / contentW * dur).toLong()
+                                    val delta = (dragPx / fullW * dur).toLong()
                                     if (active == 1) {
                                         onStartNow((baseStart + delta).coerceIn(0L, (baseEnd - 100L).coerceAtLeast(0L)))
                                     } else {
                                         onEndNow((baseEnd + delta).coerceIn(baseStart + 100L, dur))
                                     }
                                 }
-                                3 -> onPosNow(((localX / contentW).coerceIn(0f, 1f) * dur).toLong())
+                                3 -> onPosNow(((localX / fullW).coerceIn(0f, 1f) * dur).toLong())
                             }
                         }
                     },
@@ -1547,98 +1616,84 @@ private fun CutRangeBar(
                 )
             },
     ) {
-        val gutter = 6.dp
-        val handleW = 8.dp
-        val insetPx = with(LocalDensity.current) { gutter.toPx() }
-        val contentW = (constraints.maxWidth.toFloat() - insetPx * 2f).coerceAtLeast(1f)
-        val handlePx = with(LocalDensity.current) { handleW.toPx() }
-
-        Box(modifier = Modifier.fillMaxSize().padding(horizontal = gutter)) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MiuixTheme.colorScheme.surfaceContainerHigh),
-            )
-            if (frames.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(RoundedCornerShape(14.dp)),
-                ) {
-                    frames.forEach { bmp ->
-                        Image(
-                            bitmap = bmp,
-                            contentDescription = null,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
-                            contentScale = ContentScale.Crop,
-                        )
-                    }
-                }
-            }
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(14.dp)),
-            ) {
-                if (frames.isEmpty() && waveform != null && waveform.isNotEmpty()) {
-                    val n = waveform.size
-                    val bw = size.width / n
-                    for (i in 0 until n) {
-                        val amp = waveform[i].coerceIn(0f, 1f)
-                        val h = (size.height * 0.86f * amp).coerceAtLeast(1.5f)
-                        val cx = i * bw + bw / 2f
-                        drawRoundRect(
-                            color = Color(0xFF9CA3AF).copy(alpha = 0.7f),
-                            topLeft = Offset(cx - bw * 0.3f, (size.height - h) / 2f),
-                            size = Size(bw * 0.6f, h),
-                            cornerRadius = CornerRadius(bw * 0.3f, bw * 0.3f),
-                        )
-                    }
-                }
-                val sx = size.width * startF
-                val ex = size.width * endF
-                val dim = Color.Black.copy(alpha = 0.42f)
-                if (sx > 0f) drawRect(dim, topLeft = Offset(0f, 0f), size = Size(sx, size.height))
-                if (ex < size.width) drawRect(dim, topLeft = Offset(ex, 0f), size = Size(size.width - ex, size.height))
-                if (ex > sx) {
-                    val stroke = 2.dp.toPx()
-                    drawRoundRect(
-                        color = accent,
-                        topLeft = Offset(sx + stroke / 2f, stroke / 2f),
-                        size = Size((ex - sx - stroke).coerceAtLeast(0f), (size.height - stroke).coerceAtLeast(0f)),
-                        cornerRadius = CornerRadius(13.dp.toPx(), 13.dp.toPx()),
-                        style = Stroke(width = stroke),
+        if (frames.isNotEmpty()) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                frames.forEach { bmp ->
+                    Image(
+                        bitmap = bmp,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .padding(horizontal = 0.5.dp),
+                        contentScale = ContentScale.Crop,
                     )
                 }
-                val px = size.width * posF
-                drawLine(Color.Black.copy(alpha = 0.3f), Offset(px, 0f), Offset(px, size.height), 4.dp.toPx())
-                drawLine(Color.White, Offset(px, 0f), Offset(px, size.height), 2.dp.toPx())
-                drawCircle(Color.White, 4.dp.toPx(), Offset(px, 7.dp.toPx()))
-                drawCircle(accent, 1.8.dp.toPx(), Offset(px, 7.dp.toPx()))
             }
         }
-        // 两端手柄
-        Box(
-            modifier = Modifier
-                .width(handleW)
-                .height(44.dp)
-                .align(Alignment.CenterStart)
-                .offset { IntOffset((insetPx + contentW * startF - handlePx / 2f).roundToInt(), 0) }
-                .clip(RoundedCornerShape(4.dp))
-                .background(accent),
-        )
-        Box(
-            modifier = Modifier
-                .width(handleW)
-                .height(44.dp)
-                .align(Alignment.CenterStart)
-                .offset { IntOffset((insetPx + contentW * endF - handlePx / 2f).roundToInt(), 0) }
-                .clip(RoundedCornerShape(4.dp))
-                .background(accent),
-        )
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            if (frames.isEmpty() && waveform != null && waveform.isNotEmpty()) {
+                val n = waveform.size
+                val bw = size.width / n
+                for (i in 0 until n) {
+                    val amp = waveform[i].coerceIn(0f, 1f)
+                    val h = (size.height * 0.80f * amp).coerceAtLeast(1.5f)
+                    val cx = i * bw + bw / 2f
+                    drawRoundRect(
+                        color = Color(0xFF9CA3AF).copy(alpha = 0.7f),
+                        topLeft = Offset(cx - bw * 0.3f, (size.height - h) / 2f),
+                        size = Size(bw * 0.6f, h),
+                        cornerRadius = CornerRadius(bw * 0.3f, bw * 0.3f),
+                    )
+                }
+            }
+            val w = size.width
+            val h = size.height
+            val sx = w * startF
+            val ex = w * endF
+            val dim = Color.Black.copy(alpha = 0.42f)
+            if (sx > 0f) drawRect(dim, topLeft = Offset(0f, 0f), size = Size(sx, h))
+            if (ex < w) drawRect(dim, topLeft = Offset(ex, 0f), size = Size(w - ex, h))
+
+            // 选区边框：外沿严格贴住容器（半径 14dp），描边 2dp
+            val stroke = 2.dp.toPx()
+            if (ex > sx) {
+                drawRoundRect(
+                    color = accent,
+                    topLeft = Offset(sx + stroke / 2f, stroke / 2f),
+                    size = Size((ex - sx - stroke).coerceAtLeast(0f), (h - stroke).coerceAtLeast(0f)),
+                    cornerRadius = CornerRadius(13.dp.toPx(), 13.dp.toPx()),
+                    style = Stroke(width = stroke),
+                )
+            }
+            // 两端把手：画在边框线正上方，中线对齐
+            val handleW = 5.dp.toPx()
+            val handleH = h * 0.66f
+            fun drawHandle(x: Float) {
+                val left = (x - handleW / 2f).coerceIn(0f, (w - handleW).coerceAtLeast(0f))
+                drawRoundRect(
+                    color = accent,
+                    topLeft = Offset(left, (h - handleH) / 2f),
+                    size = Size(handleW, handleH),
+                    cornerRadius = CornerRadius(handleW / 2f, handleW / 2f),
+                )
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.55f),
+                    topLeft = Offset(left + handleW / 2f - 0.5.dp.toPx(), (h - handleH) / 2f + handleH * 0.25f),
+                    size = Size(1.dp.toPx(), handleH * 0.5f),
+                    cornerRadius = CornerRadius(0.5.dp.toPx(), 0.5.dp.toPx()),
+                )
+            }
+            drawHandle(sx)
+            drawHandle(ex)
+
+            // 播放位置
+            val px = w * posF
+            drawLine(Color.Black.copy(alpha = 0.35f), Offset(px, 0f), Offset(px, h), 4.dp.toPx())
+            drawLine(Color.White, Offset(px, 0f), Offset(px, h), 2.dp.toPx())
+            drawCircle(Color.White, 4.dp.toPx(), Offset(px.coerceIn(4.dp.toPx(), w - 4.dp.toPx()), 7.dp.toPx()))
+            drawCircle(accent, 1.8.dp.toPx(), Offset(px.coerceIn(4.dp.toPx(), w - 4.dp.toPx()), 7.dp.toPx()))
+        }
     }
 }
 
@@ -1693,10 +1748,24 @@ private fun StepChip(text: String, onClick: () -> Unit) {
     }
 }
 
+/** 只到秒：mm:ss（超过 1 小时带小时） */
 private fun formatCut(ms: Long): String {
-    val safe = ms.coerceAtLeast(0L)
-    val totalSec = safe / 1000
-    return String.format(Locale.US, "%02d:%02d.%03d", totalSec / 60, totalSec % 60, safe % 1000)
+    val total = ms.coerceAtLeast(0L) / 1000L
+    val h = total / 3600L
+    return if (h > 0) {
+        String.format(Locale.US, "%d:%02d:%02d", h, (total % 3600L) / 60L, total % 60L)
+    } else {
+        String.format(Locale.US, "%02d:%02d", total / 60L, total % 60L)
+    }
+}
+
+/** 从抽帧池里均匀取 n 张 */
+private fun sampleFrames(pool: List<ImageBitmap>, n: Int): List<ImageBitmap> {
+    if (pool.isEmpty() || n <= 0) return emptyList()
+    if (n >= pool.size) return pool
+    return List(n) { i ->
+        pool[(i * pool.size / n).coerceIn(0, pool.size - 1)]
+    }
 }
 
 /** 客户端抽帧：直接用视频 URL 读缩略图（支持 Range 的 mp4 才稳定，失败返回空） */
@@ -1708,7 +1777,7 @@ private suspend fun loadCutFrames(url: String, count: Int): List<ImageBitmap> = 
         mmr.setDataSource(url, emptyMap<String, String>())
         val dur = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
         if (dur > 0L) {
-            val n = count.coerceIn(2, 48)
+            val n = count.coerceIn(2, 32)
             for (i in 0 until n) {
                 val t = (dur * (i + 0.5) / n).toLong()
                 val bmp = mmr.getFrameAtTime(t * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: continue

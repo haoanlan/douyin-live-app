@@ -27,6 +27,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.haoanlan.douyinlive.ui.HomeScreen
 import com.haoanlan.douyinlive.ui.LoginScreen
+import com.haoanlan.douyinlive.ui.LogsScreen
+import com.haoanlan.douyinlive.ui.RecorderSettingsScreen
 import com.haoanlan.douyinlive.ui.PlayerScreen
 import com.haoanlan.douyinlive.ui.RoomDetailScreen
 import com.haoanlan.douyinlive.ui.RoomSettingsScreen
@@ -134,12 +136,19 @@ fun AppRoot() {
                             onDeleted = { route = "home" },
                         )
                     }
+                    current == "recorder-settings" -> {
+                        RecorderSettingsScreen(controller, onBack = { route = "home" })
+                    }
+                    current == "logs" -> {
+                        LogsScreen(controller, onBack = { route = "home" })
+                    }
                     else -> HomeScreen(
                         controller = controller,
                         initialTab = tab,
                         onTabSelected = { tab = it },
                         onOpenRoom = { id -> route = "detail:$id" },
                         onOpenTool = { key -> route = "tool:$key" },
+                        onOpenPage = { page -> route = page },
                     )
                 }
             }

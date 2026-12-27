@@ -109,6 +109,7 @@ fun HomeScreen(
     onTabSelected: (Int) -> Unit,
     onOpenRoom: (String) -> Unit,
     onOpenTool: (String) -> Unit,
+    onOpenPage: (String) -> Unit = {},
 ) {
     val colors = MiuixTheme.colorScheme
     val backdrop = rememberLayerBackdrop()
@@ -217,6 +218,7 @@ fun HomeScreen(
                         controller = controller,
                         listState = listStates[3],
                         contentPadding = pagePadding,
+                        onOpenPage = onOpenPage,
                     )
                 }
             }

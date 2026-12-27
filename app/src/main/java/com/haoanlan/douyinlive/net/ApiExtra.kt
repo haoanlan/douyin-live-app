@@ -291,15 +291,14 @@ fun Api.flvRepairFile(
 
 fun Api.danmuPresets(): List<JSONObject> = objList("/preset/danmu")
 
-fun Api.cutVideo(input: String, output: String, ss: String, to: String): String {
-    val ff = JSONObject().put("ss", ss)
-    if (to.isNotBlank()) ff.put("to", to)
-    return postTask(
+/** 切片：ffmpegOptions 必须是完整视频预设（含 encoder），只给 ss/to 会报「未知的编码器: undefined」 */
+fun Api.cutVideo(input: String, output: String, ffmpegOptions: JSONObject): String =
+    postTask(
         "/task/cut",
         JSONObject()
             .put("files", JSONObject().put("videoFilePath", input))
             .put("output", output)
-            .put("ffmpegOptions", ff)
+            .put("ffmpegOptions", ffmpegOptions)
             .put(
                 "options",
                 JSONObject()
@@ -307,7 +306,6 @@ fun Api.cutVideo(input: String, output: String, ss: String, to: String): String 
                     .put("override", true)
             )
     )
-}
 
 fun Api.syncFile(file: String, type: String, targetPath: String, aliyunpanDriveType: String?, removeOrigin: Boolean): String {
     val body = JSONObject()
@@ -391,3 +389,14 @@ fun Api.uploadToBili(uid: Int, videos: List<String>, config: JSONObject): String
             .put("videos", JSONArray(videos))
             .put("config", config)
     )
+
+
+/** 服务端日志全文（/common/getLogContent） */
+fun Api.logContent(): String {
+    val raw = request("GET", "/common/getLogContent", timeoutSeconds = 30)
+    return when (raw) {
+        is String -> raw
+        is JSONObject -> raw.optString("log", raw.toString())
+        else -> raw?.toString().orEmpty()
+    }
+}

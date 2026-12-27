@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,7 +62,24 @@ fun FilesContent(
     var refreshing by remember { mutableStateOf(false) }
 
     LaunchedEffect(controller.activeServerId) {
-        controller.loadFiles(null)
+        if (controller.fileListing == null) controller.loadFiles(null)
+    }
+    var scrollRestored by remember { mutableStateOf(false) }
+    LaunchedEffect(controller.fileListing) {
+        if (!scrollRestored && controller.fileListing != null) {
+            scrollRestored = true
+            val idx = controller.filesScrollIndex
+            val off = controller.filesScrollOffset
+            if (idx > 0 || off > 0) listState.scrollToItem(idx, off)
+        }
+    }
+    LaunchedEffect(listState, scrollRestored) {
+        if (!scrollRestored) return@LaunchedEffect
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (i, o) ->
+                controller.filesScrollIndex = i
+                controller.filesScrollOffset = o
+            }
     }
 
     val listing = controller.fileListing
@@ -107,7 +125,7 @@ fun FilesContent(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (listing?.parentPath != null) {
                     MiuixButton(
-                        onClick = { scope.launch { controller.loadFiles(listing.parentPath) } },
+                        onClick = { scope.launch { controller.loadFiles(listing.parentPath); listState.scrollToItem(0) } },
                         colors = ButtonDefaults.buttonColors(color = colors.tertiaryContainer, contentColor = colors.onTertiaryContainer),
                         minHeight = 34.dp,
                         insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -216,7 +234,7 @@ fun FilesContent(
                             controller.selectedPaths = if (selected) controller.selectedPaths - file.path else controller.selectedPaths + file.path
                         }
                     } else if (file.isDirectory) {
-                        scope.launch { controller.loadFiles(file.path) }
+                        scope.launch { controller.loadFiles(file.path); listState.scrollToItem(0) }
                     } else {
                         scope.launch { controller.openFile(file) }
                     }

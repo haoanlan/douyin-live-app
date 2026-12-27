@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,8 +31,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
@@ -59,6 +62,7 @@ fun MineContent(
     controller: AppController,
     listState: LazyListState,
     contentPadding: PaddingValues,
+    onOpenPage: (String) -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -308,89 +312,27 @@ fun MineContent(
             }
         }
 
-        // ---------------- 录播工具设置 ----------------
+        // ---------------- 录播工具 ----------------
         item { SectionHeader(title = "录播工具") }
         item {
-            Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    val cfg = controller.globalConfig
-                    when {
-                        controller.globalConfigLoading && cfg == null -> Text(
-                            text = "正在读取配置…",
-                            fontSize = 13.sp,
-                            color = colors.onSurfaceVariantSummary,
-                            modifier = Modifier.padding(vertical = 6.dp),
-                        )
-                        cfg == null -> Column {
-                            Text(
-                                text = controller.globalConfigError ?: "读取配置失败",
-                                fontSize = 13.sp,
-                                color = colors.error,
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = "点击重试",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = colors.primary,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { scope.launch { controller.loadGlobalConfig() } }
-                                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                            )
-                        }
-                        else -> {
-                            ConfigSwitch("删除文件到回收站", "浏览器端删除文件时先进回收站", cfg.optBoolean("trash", false)) { v ->
-                                scope.launch { controller.saveGlobalConfig("trash", v) }
-                            }
-                            Divider()
-                            ConfigSwitch("自动检查更新", "有新版本时提示", cfg.optBoolean("autoUpdate", true)) { v ->
-                                scope.launch { controller.saveGlobalConfig("autoUpdate", v) }
-                            }
-                            Divider()
-                            ConfigSwitch("录制时请求主播信息", "开播时拉取主播名、封面等信息", cfg.optBoolean("requestInfoForRecord", true)) { v ->
-                                scope.launch { controller.saveGlobalConfig("requestInfoForRecord", v) }
-                            }
-                            Divider()
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(text = "回调 / 上传后处理", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.onSurface)
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        text = "自动转 mp4、删源文件、上传等规则在网页端设置",
-                                        fontSize = 11.sp,
-                                        color = colors.onSurfaceVariantSummary,
-                                    )
-                                }
-                                val whOpen = cfg.optJSONObject("webhook")?.optBoolean("open", false) ?: false
-                                Switch(
-                                    checked = whOpen,
-                                    onCheckedChange = { v ->
-                                        scope.launch {
-                                            val cur = controller.globalConfig ?: return@launch
-                                            val wh = org.json.JSONObject(cur.optJSONObject("webhook")?.toString() ?: "{}")
-                                            wh.put("open", v)
-                                            controller.saveGlobalConfig("webhook", wh)
-                                        }
-                                    },
-                                )
-                            }
-                            if (controller.globalConfigSaving) {
-                                Spacer(Modifier.height(4.dp))
-                                Text(text = "保存中…", fontSize = 11.sp, color = colors.onSurfaceVariantSummary)
-                            }
-                            controller.globalConfigError?.let {
-                                Spacer(Modifier.height(4.dp))
-                                Text(text = it, fontSize = 11.sp, color = colors.error)
-                            }
-                        }
-                    }
-                }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                MineToolTile(
+                    title = "录制设置",
+                    desc = "录制器、画质、格式等",
+                    iconRes = TablerOutline.drawable.tabler_ic_settings_outline,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onOpenPage("recorder-settings") },
+                )
+                MineToolTile(
+                    title = "日志",
+                    desc = "查看服务端运行日志",
+                    iconRes = TablerOutline.drawable.tabler_ic_list_check_outline,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onOpenPage("logs") },
+                )
             }
         }
 
@@ -630,6 +572,35 @@ private fun ServerEditDialog(
 }
 
 @Composable
+private fun MineToolTile(
+    title: String,
+    desc: String,
+    iconRes: Int,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.surfaceContainerHigh)
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+    ) {
+        Image(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            colorFilter = ColorFilter.tint(colors.primary),
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(text = title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurface)
+        Spacer(Modifier.height(2.dp))
+        Text(text = desc, fontSize = 11.sp, color = colors.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
 private fun RenameDialog(
     profile: ServerProfile,
     onDismiss: () -> Unit,
@@ -647,17 +618,54 @@ private fun RenameDialog(
     ) {
         val dismiss = LocalDismissState.current
         Column {
-            TextField(value = name, onValueChange = { name = it }, label = "服务器名称", singleLine = true, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(4.dp))
-            Text(text = profile.url.substringAfter("://", profile.url), fontSize = 11.sp, color = colors.onSurfaceVariantSummary)
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.surfaceContainerHigh)
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                BasicTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true,
+                    textStyle = TextStyle(fontSize = 15.sp, color = colors.onSurface),
+                    cursorBrush = SolidColor(colors.primary),
+                    modifier = Modifier.fillMaxWidth(),
+                    decorationBox = { inner ->
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (name.isEmpty()) {
+                                Text(
+                                    text = "服务器名称",
+                                    fontSize = 15.sp,
+                                    color = colors.onSurfaceVariantSummary,
+                                )
+                            }
+                            inner()
+                        }
+                    },
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = profile.url.substringAfter("://", profile.url),
+                fontSize = 11.sp,
+                color = colors.onSurfaceVariantSummary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MiuixButton(
                     onClick = { onDismiss(); dismiss?.invoke() },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp),
                     colors = ButtonDefaults.buttonColors(color = colors.surfaceContainerHigh, contentColor = colors.onSurfaceContainer),
-                    insideMargin = PaddingValues(vertical = 11.dp, horizontal = 12.dp),
-                ) { Text(text = "取消", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+                    insideMargin = PaddingValues(vertical = 12.dp, horizontal = 12.dp),
+                ) { Text(text = "取消", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
                 MiuixButton(
                     onClick = {
                         if (name.isNotBlank()) {
@@ -665,10 +673,13 @@ private fun RenameDialog(
                             dismiss?.invoke()
                         }
                     },
-                    modifier = Modifier.weight(1f),
+                    enabled = name.isNotBlank(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp),
                     colors = ButtonDefaults.buttonColorsPrimary(),
-                    insideMargin = PaddingValues(vertical = 11.dp, horizontal = 12.dp),
-                ) { Text(text = "保存", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+                    insideMargin = PaddingValues(vertical = 12.dp, horizontal = 12.dp),
+                ) { Text(text = "保存", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
             }
         }
     }
