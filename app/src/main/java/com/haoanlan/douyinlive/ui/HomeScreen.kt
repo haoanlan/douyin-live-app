@@ -124,12 +124,9 @@ fun HomeScreen(
     val titles = listOf("录播tools", "队列", "处理", "文件", "我的")
     var searching by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
-    var pullProgress by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(pagerState.currentPage) { onTabSelected(pagerState.currentPage) }
 
-    // 刷新结束/开始时清掉拖拽进度，避免指示器卡在「松开刷新」
-    LaunchedEffect(controller.refreshing) { if (!controller.refreshing) pullProgress = 0f }
 
     LaunchedEffect(Unit) {
         if (!controller.roomsLoaded) controller.refreshRooms(fetchLive = true)
@@ -197,7 +194,6 @@ fun HomeScreen(
                         contentPadding = pagePadding,
                         query = searchQuery,
                         onOpenRoom = onOpenRoom,
-                        onPullProgress = { pullProgress = it },
                     )
                     1 -> QueueContent(
                         controller = controller,
@@ -318,7 +314,6 @@ private fun RoomsContent(
     contentPadding: PaddingValues,
     query: String,
     onOpenRoom: (String) -> Unit,
-    onPullProgress: (Float) -> Unit,
 ) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -344,7 +339,9 @@ private fun RoomsContent(
     val diskLow = disk != null && disk.freeGb < 15.0
 
     val ptrState = rememberPullToRefreshState()
+    var pullProgress by remember { mutableFloatStateOf(0f) }
     val topInset = contentPadding.calculateTopPadding()
+    LaunchedEffect(controller.refreshing) { if (!controller.refreshing) pullProgress = 0f }
     Box(modifier = Modifier.fillMaxSize()) {
     PullToRefresh(
         isRefreshing = controller.refreshing,
@@ -352,7 +349,7 @@ private fun RoomsContent(
         pullToRefreshState = ptrState,
         refreshTexts = listOf("", "", "", ""),
         color = Color.Transparent,
-        onPullProgress = onPullProgress,
+        onPullProgress = { pullProgress = it },
         contentPadding = PaddingValues(top = topInset),
         modifier = Modifier.fillMaxSize(),
     ) {
@@ -555,6 +552,7 @@ private fun RoomsContent(
                 }
             }
         }
+    }
     }
     // 下拉刷新指示器：画在下拉出来的空白处（表头下方）
     if (pullProgress > 0.01f || controller.refreshing) {
