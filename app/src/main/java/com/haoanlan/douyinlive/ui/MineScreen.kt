@@ -1,5 +1,6 @@
 package com.haoanlan.douyinlive.ui
 
+import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -45,6 +46,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -82,7 +84,10 @@ fun MineContent(
     var renaming by remember { mutableStateOf<ServerProfile?>(null) }
     var deleting by remember { mutableStateOf<ServerProfile?>(null) }
     var switching by remember { mutableStateOf<String?>(null) }
-    var toast by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    fun toast(msg: String) {
+        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+    }
     val spin = rememberInfiniteTransition(label = "detectSpin")
     val spinAngle by spin.animateFloat(
         initialValue = 0f,
@@ -123,7 +128,7 @@ fun MineContent(
                             .clickable(enabled = !controller.serverChecking) {
                                 scope.launch {
                                     controller.pingServers(force = true)
-                                    toast = "服务器状态已更新"
+                                    toast("服务器状态已更新")
                                 }
                             }
                             .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -261,7 +266,7 @@ fun MineContent(
                             val interaction = remember { MutableInteractionSource() }
                             val pressed by interaction.collectIsPressedAsState()
                             val rowBg by animateColorAsState(
-                                targetValue = if (pressed) colors.primary.copy(alpha = 0.08f) else colors.surface,
+                                targetValue = if (pressed) colors.primary.copy(alpha = 0.08f) else colors.surfaceContainer,
                                 animationSpec = tween(120),
                                 label = "serverRowBg",
                             )
@@ -279,7 +284,7 @@ fun MineContent(
                                         scope.launch {
                                             val err = controller.switchServer(p.id)
                                             switching = null
-                                            if (err != null) toast = err
+                                            if (err != null) toast(err)
                                         }
                                     }
                                     .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -538,28 +543,7 @@ fun MineContent(
         )
     }
 
-    toast?.let { msg ->
-        WindowDialog(
-            show = true,
-            title = "提示",
-            summary = null,
-            insideMargin = DpSize(22.dp, 16.dp),
-            onDismissRequest = { toast = null },
-            onDismissFinished = { toast = null },
-        ) {
-            val dismiss = LocalDismissState.current
-            Column {
-                Text(text = msg, fontSize = 14.sp, color = colors.onSurface)
-                Spacer(Modifier.height(12.dp))
-                MiuixButton(
-                    onClick = { toast = null; dismiss?.invoke() },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                    insideMargin = PaddingValues(vertical = 11.dp, horizontal = 14.dp),
-                ) { Text(text = "知道了", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
-            }
-        }
-    }
+
 }
 
 @Composable

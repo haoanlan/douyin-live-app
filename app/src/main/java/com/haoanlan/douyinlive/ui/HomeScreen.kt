@@ -411,16 +411,15 @@ private fun RoomsContent(
             val d12 = descOf(m12)
             val d15 = descOf(m15)
             val d10 = descOf(m10)
-            // 右列两行：从第一行基线到 Column 底部的距离
-            val bCol = d15 + m10.size.height
-            val baseB = maxOf(dBig, d13, d24, d12, bCol)
+            // 所有底部（数字、单位、共 N GB、磁盘环底）对齐到大数字字形底边
+            val baseB = maxOf(dBig, d13, d24, d12, d10)
             fun baselinePad(b: Float): Dp = with(density) { (baseB - b).coerceAtLeast(0f).toDp() }
             val padBig = baselinePad(dBig)
             val pad13 = baselinePad(d13)
             val pad24 = baselinePad(d24)
             val pad12 = baselinePad(d12)
-            val padCol = baselinePad(bCol)
-            val padRing = baselinePad(bCol) // 环底边与右列第二行底边对齐
+            val padCol = baselinePad(d10) // 底行“共 N GB”与数字底边对齐
+            val padRing = with(density) { baseB.toDp() } // 环底边 = 数字字形底边
             Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
                 Column(
                     modifier = Modifier
@@ -457,21 +456,21 @@ private fun RoomsContent(
                             fontSize = 11.sp,
                             color = subFg,
                             maxLines = 1,
-                            modifier = Modifier.weight(0.8f),
+                            modifier = Modifier.weight(0.95f),
                         )
                         Text(
                             text = "可用空间",
                             fontSize = 11.sp,
                             color = subFg,
                             maxLines = 1,
-                            modifier = Modifier.weight(1.4f),
+                            modifier = Modifier.weight(1.15f),
                         )
                     }
                     Spacer(Modifier.height(10.dp))
                     // 数值行：底部对齐
                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                         Row(
-                            modifier = Modifier.weight(1.0f),
+                            modifier = Modifier.weight(1.1f),
                             verticalAlignment = Alignment.Bottom,
                         ) {
                             Text(
@@ -492,7 +491,7 @@ private fun RoomsContent(
                             )
                         }
                         Row(
-                            modifier = Modifier.weight(0.8f),
+                            modifier = Modifier.weight(0.95f),
                             verticalAlignment = Alignment.Bottom,
                         ) {
                             Text(
@@ -512,7 +511,7 @@ private fun RoomsContent(
                             )
                         }
                         Row(
-                            modifier = Modifier.weight(1.4f),
+                            modifier = Modifier.weight(1.15f),
                             verticalAlignment = Alignment.Bottom,
                         ) {
                             Box(modifier = Modifier.padding(bottom = padRing)) {
