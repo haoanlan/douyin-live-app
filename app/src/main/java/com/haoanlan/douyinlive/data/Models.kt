@@ -112,6 +112,36 @@ data class RecordHistoryEntry(
             return "${m}月${d}日 $clean"
         }
 
+    /** 具体时间段：01月01日 20:00 – 21:30 */
+    val timeLine: String
+        get() {
+            val cal = java.util.Calendar.getInstance().apply { timeInMillis = startTimeMs }
+            val date = String.format(
+                Locale.US,
+                "%02d月%02d日",
+                cal.get(java.util.Calendar.MONTH) + 1,
+                cal.get(java.util.Calendar.DAY_OF_MONTH),
+            )
+            val start = String.format(
+                Locale.US,
+                "%02d:%02d",
+                cal.get(java.util.Calendar.HOUR_OF_DAY),
+                cal.get(java.util.Calendar.MINUTE),
+            )
+            val dur = durationSec
+            if (dur != null && dur > 0) {
+                val endCal = java.util.Calendar.getInstance().apply { timeInMillis = startTimeMs + dur * 1000 }
+                val end = String.format(
+                    Locale.US,
+                    "%02d:%02d",
+                    endCal.get(java.util.Calendar.HOUR_OF_DAY),
+                    endCal.get(java.util.Calendar.MINUTE),
+                )
+                return "$date $start – $end"
+            }
+            return "$date $start 开始"
+        }
+
     val metaLine: String
         get() {
             val parts = mutableListOf<String>()

@@ -519,6 +519,9 @@ class AppController(private val app: Application) {
         Api.setAutoRecord(id, false)
     }
 
+    /** 开启监控：恢复自动检查开播并自动录制 */
+    suspend fun startMonitoring(id: String) = roomAction(id) { Api.setAutoRecord(id, true) }
+
     /** 跳过本场：只停这次录制，监控保持不变，下场开播仍会自动录 */
     suspend fun skipCurrent(id: String) = roomAction(id) { Api.stopRecord(id) }
 

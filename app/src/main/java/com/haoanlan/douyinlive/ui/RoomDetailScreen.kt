@@ -1,5 +1,6 @@
 package com.haoanlan.douyinlive.ui
 
+import android.widget.Toast
 import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.Context
@@ -84,6 +85,7 @@ import com.haoanlan.douyinlive.MainActivity
 import com.haoanlan.douyinlive.data.DanmuMessage
 import com.haoanlan.douyinlive.data.RecordHistoryEntry
 import com.haoanlan.douyinlive.data.RecorderItem
+import com.haoanlan.douyinlive.data.ServerFile
 import com.haoanlan.douyinlive.data.parseDanmuSse
 import com.haoanlan.douyinlive.net.Api
 import com.haoanlan.douyinlive.net.SseConnection
@@ -133,7 +135,7 @@ fun RoomDetailScreen(
     var videoAspect by remember { mutableStateOf(1f) }
     var paused by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
-    var hint by remember { mutableStateOf<String?>(null) }
+    var downloadingId by remember { mutableStateOf<Long?>(null) }
     val inPip = MainActivity.inPip.value
 
     LaunchedEffect(roomId) {
@@ -163,11 +165,16 @@ fun RoomDetailScreen(
     }
 
     // 直播流地址
-    LaunchedEffect(room?.living, room?.isRecording, reconnectTick) {
+    LaunchedEffect(room?.living, reconnectTick) {
         val r = room
-        if (r == null || (!r.living && !r.isRecording)) {
+        if (r == null) {
             streamUrl = null
             streamError = null
+            return@LaunchedEffect
+        }
+        // 停止录制后仍保持当前拉流（停录会让后端拿不到新流地址）；未开播且没在录且没有已有流时才清空
+        if (!r.living && !r.isRecording) {
+            if (streamUrl == null) streamError = null
             return@LaunchedEffect
         }
         streamLoading = true
@@ -212,23 +219,6 @@ fun RoomDetailScreen(
         exo?.volume = 1f
         if (exo != null) exo.playWhenReady = !paused
     }
-    val liveNow = room?.let { it.living || it.isRecording } ?: false
-    val immersive = !controlsVisible && liveNow && !fullscreen && exo != null
-    // 竖屏沉浸：隐藏页面顶栏/操作行并隐藏系统栏
-    DisposableEffect(immersive) {
-        val window = (context as? Activity)?.window
-        val ctrl = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, it.decorView) }
-        if (immersive) {
-            ctrl?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            ctrl?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-        } else {
-            ctrl?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-        }
-        onDispose {
-            ctrl?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-        }
-    }
-
     LaunchedEffect(fullscreen, videoAspect) {
         val act = context as? Activity
         if (act != null) {
@@ -285,7 +275,7 @@ fun RoomDetailScreen(
         containerColor = colors.surface,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            if (!fullscreen && !inPip && !immersive) {
+            if (!fullscreen && !inPip) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -361,10 +351,8 @@ fun RoomDetailScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(if (immersive) Color.Black else colors.surface)
-                .padding(top = if (immersive || fullscreen) 0.dp else paddingValues.calculateTopPadding()),
+                .padding(top = paddingValues.calculateTopPadding()),
         ) {
-            if (immersive) Spacer(Modifier.weight(1f))
             // ---- 固定的播放区 ----
             PlayerBox(
                 room = room,
@@ -380,13 +368,10 @@ fun RoomDetailScreen(
                 paused = paused,
                 controlsVisible = controlsVisible,
                 fullscreen = fullscreen,
-                modifier = when {
-                    fullscreen -> Modifier.fillMaxSize()
-                    immersive -> Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(0.dp))
-                    else -> Modifier
+                modifier = if (fullscreen) {
+                    Modifier.fillMaxSize()
+                } else {
+                    Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                         .aspectRatio(16f / 9f)
@@ -402,15 +387,13 @@ fun RoomDetailScreen(
                 , onToggleControls = { controlsVisible = !controlsVisible },
             )
 
-            if (immersive) Spacer(Modifier.weight(1f))
-            if (!fullscreen && !immersive) {
+            if (!fullscreen) {
                 // ---- 操作行 ----
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val busy = controller.busyRoomId == room.id
+                val busy = controller.busyRoomId == room.id
+                fun toast(msg: String) {
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                }
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                     MiuixButton(
                         onClick = {
                             if (busy) return@MiuixButton
@@ -421,7 +404,7 @@ fun RoomDetailScreen(
                         },
                         enabled = !busy,
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .height(46.dp),
                         colors = if (room.isRecording) {
                             ButtonDefaults.buttonColors(color = colors.error, contentColor = colors.onError)
@@ -440,52 +423,56 @@ fun RoomDetailScreen(
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
-                    if (room.isRecording) {
-                        MiuixButton(
-                            onClick = {
-                                if (busy) return@MiuixButton
-                                scope.launch {
-                                    controller.cutRecord(room.id)
-                                    hint = "已切割"
-                                }
-                            },
-                            enabled = !busy,
-                            modifier = Modifier.height(46.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                color = colors.tertiaryContainer,
-                                contentColor = colors.onTertiaryContainer,
-                            ),
-                            insideMargin = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    val showCut = room.isRecording
+                    val showStopMonitor = room.isRecording || room.living
+                    val showStartMonitor = !room.isRecording && room.disableAutoCheck
+                    if (showCut || showStopMonitor || showStartMonitor) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(text = "切割", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        MiuixButton(
-                            onClick = {
-                                if (busy) return@MiuixButton
-                                scope.launch {
-                                    controller.stopMonitoring(room.id)
-                                    hint = "已停止监控，下次开播不再自动录"
+                            if (showCut) {
+                                SecondaryAction(
+                                    label = "切割",
+                                    icon = TablerOutline.drawable.tabler_ic_cut_outline,
+                                    enabled = !busy,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    scope.launch {
+                                        controller.cutRecord(room.id)
+                                        toast("已切割，录制继续")
+                                    }
                                 }
-                            },
-                            enabled = !busy,
-                            modifier = Modifier.height(46.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                color = colors.surfaceContainerHigh,
-                                contentColor = colors.onSurfaceContainer,
-                            ),
-                            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        ) {
-                            Text(text = "停止监控", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            }
+                            if (showStopMonitor) {
+                                SecondaryAction(
+                                    label = "停止监控",
+                                    icon = TablerOutline.drawable.tabler_ic_player_stop_outline,
+                                    enabled = !busy,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    scope.launch {
+                                        controller.stopMonitoring(room.id)
+                                        toast("已停止监控，下次开播不再自动录")
+                                    }
+                                }
+                            }
+                            if (showStartMonitor) {
+                                SecondaryAction(
+                                    label = if (room.living) "开启监控" else "开启监控",
+                                    icon = TablerOutline.drawable.tabler_ic_playlist_add_outline,
+                                    enabled = !busy,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    scope.launch {
+                                        controller.startMonitoring(room.id)
+                                        toast("已开启监控")
+                                    }
+                                }
+                            }
                         }
                     }
-                }
-                if (hint != null && controller.actionError == null) {
-                    Text(
-                        text = hint ?: "",
-                        fontSize = 12.sp,
-                        color = colors.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
-                    )
                 }
                 if (controller.actionError != null) {
                     Text(
@@ -572,9 +559,38 @@ fun RoomDetailScreen(
                             }
                         } else {
                             items(controller.history, key = { it.id }) { entry ->
-                                HistoryCard(entry = entry, onClick = {
-                                    scope.launch { controller.prepareVod(entry) }
-                                })
+                                HistoryCard(
+                                    entry = entry,
+                                    onClick = { scope.launch { controller.prepareVod(entry) } },
+                                    onDownload = {
+                                        val path = entry.videoFilePath
+                                        if (path.isNullOrEmpty()) {
+                                            Toast.makeText(context, "找不到录像文件", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            downloadingId = entry.id
+                                            scope.launch {
+                                                val name = path.substringAfterLast('/')
+                                                val f = ServerFile(
+                                                    name = name,
+                                                    path = path,
+                                                    isDirectory = false,
+                                                    mtimeMs = entry.startTimeMs,
+                                                    size = null,
+                                                    canDelete = false,
+                                                    fileKind = null,
+                                                )
+                                                val err = controller.downloadFile(f)
+                                                downloadingId = null
+                                                Toast.makeText(
+                                                    context,
+                                                    err ?: "已开始下载，进度见通知栏",
+                                                    Toast.LENGTH_SHORT,
+                                                ).show()
+                                            }
+                                        }
+                                    },
+                                    downloading = downloadingId == entry.id,
+                                )
                             }
                         }
                     }
@@ -703,6 +719,7 @@ private fun PlayerBox(
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
+                onRelease = { it.player = null },
             )
         } else if (exo != null && audioOnly) {
             LaunchedEffect(exo, audioOnly) { exo.playWhenReady = true }
@@ -964,7 +981,11 @@ private fun OverlayPill(
 private fun SubTab(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     Column(
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = Modifier.clickable(
+            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+            indication = null,
+            onClick = onClick,
+        ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
@@ -987,23 +1008,57 @@ private fun SubTab(label: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 private fun DanmuRow(dm: DanmuMessage) {
     val colors = MiuixTheme.colorScheme
-    Row(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = "${dm.user}：",
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            color = if (dm.isHighlight) colors.error else colors.primary,
-        )
+    val accent = if (dm.isHighlight) colors.error else colors.primary
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(
+                if (dm.isHighlight) colors.error.copy(alpha = 0.08f) else Color.Transparent
+            )
+            .padding(horizontal = 6.dp, vertical = 5.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = dm.user,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (!dm.badge.isNullOrEmpty()) {
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = dm.badge,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onPrimary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(if (dm.isGift) Color(0xFFF59E0B) else accent)
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(2.dp))
         Text(
             text = dm.text,
-            fontSize = 13.sp,
+            fontSize = 13.5.sp,
+            lineHeight = 18.sp,
             color = if (dm.isHighlight) colors.error else colors.onSurface,
         )
     }
 }
 
 @Composable
-private fun HistoryCard(entry: RecordHistoryEntry, onClick: () -> Unit) {
+private fun HistoryCard(
+    entry: RecordHistoryEntry,
+    onClick: () -> Unit,
+    onDownload: () -> Unit,
+    downloading: Boolean,
+) {
     val colors = MiuixTheme.colorScheme
     Card(
         onClick = onClick,
@@ -1013,20 +1068,102 @@ private fun HistoryCard(entry: RecordHistoryEntry, onClick: () -> Unit) {
     ) {
         Column {
             Text(
-                text = entry.dateTitle,
-                style = MiuixTheme.textStyles.title4,
+                text = entry.title.trim().ifEmpty { "直播录像" },
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
                 color = colors.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (entry.metaLine.isNotEmpty()) {
-                Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = entry.timeLine,
+                fontSize = 12.sp,
+                color = colors.onSurfaceVariantSummary,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = entry.metaLine,
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                     color = colors.onSurfaceVariantSummary,
+                    modifier = Modifier.weight(1f),
+                )
+                SmallActionChip(label = "播放", icon = TablerOutline.drawable.tabler_ic_player_play_outline, onClick = onClick)
+                Spacer(Modifier.width(6.dp))
+                SmallActionChip(
+                    label = if (downloading) "下载中…" else "下载",
+                    icon = TablerOutline.drawable.tabler_ic_download_outline,
+                    onClick = onDownload,
+                    enabled = !downloading,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun SmallActionChip(
+    label: String,
+    icon: Int,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+) {
+    val colors = MiuixTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(9.dp))
+            .background(colors.primary.copy(alpha = if (enabled) 0.12f else 0.05f))
+            .clickable(enabled = enabled) { onClick() }
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Image(
+            painter = painterResource(icon),
+            contentDescription = null,
+            colorFilter = ColorFilter.tint(if (enabled) colors.primary else colors.onSurfaceVariantSummary),
+            modifier = Modifier.size(12.dp),
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (enabled) colors.primary else colors.onSurfaceVariantSummary,
+        )
+    }
+}
+
+@Composable
+private fun SecondaryAction(
+    label: String,
+    icon: Int?,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    MiuixButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(42.dp),
+        colors = ButtonDefaults.buttonColors(
+            color = colors.surfaceContainerHigh,
+            contentColor = colors.onSurfaceContainer,
+        ),
+        insideMargin = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                Image(
+                    painter = painterResource(icon),
+                    contentDescription = null,
+                    colorFilter = ColorFilter.tint(colors.onSurfaceContainer),
+                    modifier = Modifier.size(14.dp),
+                )
+                Spacer(Modifier.width(5.dp))
+            }
+            Text(text = label, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         }
     }
 }
