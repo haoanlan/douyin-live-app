@@ -511,6 +511,17 @@ class AppController(private val app: Application) {
 
     suspend fun stopRecord(id: String) = roomAction(id) { Api.stopRecord(id) }
 
+    suspend fun cutRecord(id: String) = roomAction(id) { Api.cutRecord(id) }
+
+    /** 停止监控：停止录制并把房间置为「已暂停」，下次开播也不再自动录 */
+    suspend fun stopMonitoring(id: String) = roomAction(id) {
+        runCatching { Api.stopRecord(id) }
+        Api.setAutoRecord(id, false)
+    }
+
+    /** 跳过本场：只停这次录制，监控保持不变，下场开播仍会自动录 */
+    suspend fun skipCurrent(id: String) = roomAction(id) { Api.stopRecord(id) }
+
     private suspend fun roomAction(id: String, block: () -> Unit) {
         busyRoomId = id
         actionError = null

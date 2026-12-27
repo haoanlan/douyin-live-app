@@ -167,6 +167,10 @@ object Api {
         request("POST", "/recorder/$id/stop", body = JSONObject().put("id", id))
     }
 
+    fun cutRecord(id: String) {
+        request("POST", "/recorder/$id/cut", body = JSONObject().put("id", id))
+    }
+
     fun setAutoRecord(id: String, autoRecord: Boolean) {
         val current = JSONObject(getRecorderConfig(id).toString())
         current.put("id", id)

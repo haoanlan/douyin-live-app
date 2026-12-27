@@ -5,6 +5,8 @@ import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.util.Rational
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -131,6 +133,7 @@ fun RoomDetailScreen(
     var videoAspect by remember { mutableStateOf(1f) }
     var paused by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
+    var hint by remember { mutableStateOf<String?>(null) }
     val inPip = MainActivity.inPip.value
 
     LaunchedEffect(roomId) {
@@ -209,6 +212,23 @@ fun RoomDetailScreen(
         exo?.volume = 1f
         if (exo != null) exo.playWhenReady = !paused
     }
+    val liveNow = room?.let { it.living || it.isRecording } ?: false
+    val immersive = !controlsVisible && liveNow && !fullscreen && exo != null
+    // 竖屏沉浸：隐藏页面顶栏/操作行并隐藏系统栏
+    DisposableEffect(immersive) {
+        val window = (context as? Activity)?.window
+        val ctrl = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, it.decorView) }
+        if (immersive) {
+            ctrl?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            ctrl?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        } else {
+            ctrl?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            ctrl?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
     LaunchedEffect(fullscreen, videoAspect) {
         val act = context as? Activity
         if (act != null) {
@@ -265,7 +285,7 @@ fun RoomDetailScreen(
         containerColor = colors.surface,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            if (!fullscreen && !inPip) {
+            if (!fullscreen && !inPip && !immersive) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -341,8 +361,10 @@ fun RoomDetailScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = paddingValues.calculateTopPadding()),
+                .background(if (immersive) Color.Black else colors.surface)
+                .padding(top = if (immersive || fullscreen) 0.dp else paddingValues.calculateTopPadding()),
         ) {
+            if (immersive) Spacer(Modifier.weight(1f))
             // ---- 固定的播放区 ----
             PlayerBox(
                 room = room,
@@ -358,10 +380,13 @@ fun RoomDetailScreen(
                 paused = paused,
                 controlsVisible = controlsVisible,
                 fullscreen = fullscreen,
-                modifier = if (fullscreen) {
-                    Modifier.fillMaxSize()
-                } else {
-                    Modifier
+                modifier = when {
+                    fullscreen -> Modifier.fillMaxSize()
+                    immersive -> Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(0.dp))
+                    else -> Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                         .aspectRatio(16f / 9f)
@@ -377,11 +402,13 @@ fun RoomDetailScreen(
                 , onToggleControls = { controlsVisible = !controlsVisible },
             )
 
-            if (!fullscreen) {
+            if (immersive) Spacer(Modifier.weight(1f))
+            if (!fullscreen && !immersive) {
                 // ---- 操作行 ----
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val busy = controller.busyRoomId == room.id
                     MiuixButton(
@@ -413,19 +440,52 @@ fun RoomDetailScreen(
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
-                    if (room.living || room.isRecording) {
+                    if (room.isRecording) {
                         MiuixButton(
-                            onClick = { reconnectTick++ },
+                            onClick = {
+                                if (busy) return@MiuixButton
+                                scope.launch {
+                                    controller.cutRecord(room.id)
+                                    hint = "已切割"
+                                }
+                            },
+                            enabled = !busy,
                             modifier = Modifier.height(46.dp),
                             colors = ButtonDefaults.buttonColors(
                                 color = colors.tertiaryContainer,
                                 contentColor = colors.onTertiaryContainer,
                             ),
-                            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            insideMargin = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                         ) {
-                            Text(text = "重连", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text(text = "切割", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        MiuixButton(
+                            onClick = {
+                                if (busy) return@MiuixButton
+                                scope.launch {
+                                    controller.stopMonitoring(room.id)
+                                    hint = "已停止监控，下次开播不再自动录"
+                                }
+                            },
+                            enabled = !busy,
+                            modifier = Modifier.height(46.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                color = colors.surfaceContainerHigh,
+                                contentColor = colors.onSurfaceContainer,
+                            ),
+                            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        ) {
+                            Text(text = "停止监控", fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         }
                     }
+                }
+                if (hint != null && controller.actionError == null) {
+                    Text(
+                        text = hint ?: "",
+                        fontSize = 12.sp,
+                        color = colors.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
+                    )
                 }
                 if (controller.actionError != null) {
                     Text(
@@ -663,7 +723,7 @@ private fun PlayerBox(
                     .clipToBounds(),
             )
         }
-        val showControls = controlsVisible || !fullscreen || !live || exo == null
+        val showControls = controlsVisible || !live || exo == null
         if (showControls) {
             // 顶部栏：全屏时 = 返回 + 主播名 + 省流听播；竖屏 = 状态徽章 + 省流听播
             Row(
@@ -744,12 +804,40 @@ private fun PlayerBox(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (exo != null) {
-                    OverlayIconButton(
-                        icon = if (paused) TablerOutline.drawable.tabler_ic_player_play_outline
-                        else TablerOutline.drawable.tabler_ic_player_pause_outline,
-                        label = if (paused) "播放" else "暂停",
-                        onClick = onTogglePause,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.18f))
+                            .clickable(onClick = onTogglePause),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (paused) {
+                            Image(
+                                painter = painterResource(TablerOutline.drawable.tabler_ic_player_play_outline),
+                                contentDescription = "播放",
+                                colorFilter = ColorFilter.tint(Color.White),
+                                modifier = Modifier.size(17.dp),
+                            )
+                        } else {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(4.dp)
+                                        .height(14.dp)
+                                        .clip(RoundedCornerShape(1.5.dp))
+                                        .background(Color.White),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .width(4.dp)
+                                        .height(14.dp)
+                                        .clip(RoundedCornerShape(1.5.dp))
+                                        .background(Color.White),
+                                )
+                            }
+                        }
+                    }
                     Spacer(Modifier.width(8.dp))
                 }
                 if (live) {
@@ -800,17 +888,20 @@ private fun PlayerBox(
                 }
             }
             exo == null && loading -> {
-                Box(
+                Row(
                     modifier = Modifier
                         .align(Alignment.Center)
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color.Black.copy(alpha = 0.45f))
                         .padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Spinner()
+                    Spacer(Modifier.width(8.dp))
                     Text(text = "正在连接直播流…", fontSize = 13.sp, color = Color.White)
                 }
             }
-            exo == null && error != null -> {
+            exo == null && error != null && !loading -> {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
@@ -819,7 +910,13 @@ private fun PlayerBox(
                         .background(Color.Black.copy(alpha = 0.55f))
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                 ) {
-                    Text(text = error, fontSize = 12.sp, color = Color.White)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (loading) {
+                            Spinner()
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(text = error, fontSize = 12.sp, color = Color.White)
+                    }
                     Spacer(Modifier.height(6.dp))
                     MiuixButton(
                         onClick = onRetry,
@@ -1021,4 +1118,26 @@ private fun OverlayIconButton(
             modifier = Modifier.size(17.dp),
         )
     }
+}
+
+
+@Composable
+private fun Spinner() {
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "spinner")
+    val angle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = androidx.compose.animation.core.tween(900, easing = LinearEasing),
+        ),
+        label = "angle",
+    )
+    Image(
+        painter = painterResource(TablerOutline.drawable.tabler_ic_loader_2_outline),
+        contentDescription = null,
+        colorFilter = ColorFilter.tint(Color.White),
+        modifier = Modifier
+            .size(14.dp)
+            .graphicsLayer { rotationZ = angle },
+    )
 }
