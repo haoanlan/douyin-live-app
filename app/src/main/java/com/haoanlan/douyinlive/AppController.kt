@@ -321,6 +321,10 @@ class AppController(private val app: Application) {
         tasksLoaded = false
         filesSelectMode = false
         selectedPaths = emptySet()
+        fileListing = null
+        filesLoading = false
+        filesError = null
+        filesQuery = ""
         diskSpace = null
         globalConfig = null
         globalConfigError = null
@@ -338,17 +342,13 @@ class AppController(private val app: Application) {
         val v = withContext(Dispatchers.IO) {
             runCatching { Api.pingVersion() }.getOrNull()
         }
-        if (v.isNullOrEmpty()) {
-            Api.baseUrl = prevServer
-            Api.passkey = prevKey
-            serverStatus = serverStatus + (id to false)
-            return "连不上 ${p.displayName}"
-        }
+        // 离线也允许切过去（页面会显示连不上，方便改设置/等它恢复），不再拦着
+        serverStatus = serverStatus + (id to (!v.isNullOrEmpty()))
         clearServerData()
         activeServerId = id
         server = p.url
         passkey = p.passkey
-        version = v.take(60)
+        version = v?.take(60) ?: p.version
         loggedIn = true
         persistServers()
         prefs.edit()
@@ -770,6 +770,40 @@ class AppController(private val app: Application) {
     }
 
     // ---------------- 播放 ----------------
+
+    /** 解析往期录播的播放地址（优先按记录 id 走服务端定位文件） */
+    suspend fun resolveVodUrl(entry: RecordHistoryEntry): String? = withContext(Dispatchers.IO) {
+        try {
+            val byId = runCatching { Api.recordHistoryFileUrl(entry.id) }.getOrNull()
+            if (!byId.isNullOrEmpty()) return@withContext byId
+            val path = entry.videoFilePath
+            if (!path.isNullOrEmpty()) Api.applyVideoId(path) else null
+        } catch (e: Exception) {
+            if (isAuthError(e)) logout() else actionError = e.message ?: "无法播放"
+            null
+        }
+    }
+
+    /** 下载往期录播到本机 */
+    suspend fun downloadHistoryEntry(entry: RecordHistoryEntry): String? = withContext(Dispatchers.IO) {
+        try {
+            val url = Api.recordHistoryFileUrl(entry.id) ?: throw ApiException("找不到录像文件")
+            val name = (entry.videoFilePath?.substringAfterLast('/')
+                ?: (entry.title.trim().ifEmpty { "录像" } + entry.id.toString() + ".flv"))
+                .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+            val dm = app.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            val req = DownloadManager.Request(Uri.parse(url))
+                .setTitle(name)
+                .setDescription("抖音录播")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "抖音录播/$name")
+            if (passkey.isNotEmpty()) req.addRequestHeader("Authorization", passkey)
+            dm.enqueue(req)
+            null
+        } catch (e: Exception) {
+            if (isAuthError(e)) { logout(); null } else e.message ?: "下载失败"
+        }
+    }
 
     suspend fun prepareVod(entry: RecordHistoryEntry): Boolean = withContext(Dispatchers.IO) {
         try {

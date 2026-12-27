@@ -57,8 +57,8 @@ fun FilesContent(
     var downloadingPath by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
-        if (controller.fileListing == null) controller.loadFiles(null)
+    LaunchedEffect(controller.activeServerId) {
+        controller.loadFiles(null)
     }
 
     val listing = controller.fileListing

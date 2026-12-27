@@ -44,7 +44,6 @@ import top.yukonga.miuix.kmp.basic.Button as MiuixButton
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
@@ -74,6 +73,7 @@ private fun labelOf(options: List<Pair<String, String>>, value: String): String 
 fun RoomSettingsScreen(controller: AppController, roomId: String, onBack: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val backIcon = MiuixIcons.Symbol.ChevronBackward.toImageVector()
     val room = controller.rooms.firstOrNull { it.id == roomId }
 
@@ -88,8 +88,18 @@ fun RoomSettingsScreen(controller: AppController, roomId: String, onBack: () -> 
     var quality by remember { mutableStateOf("origin") }
     var formatName by remember { mutableStateOf("auto") }
     var picker by remember { mutableStateOf<Pair<String, List<Pair<String, String>>>?>(null) }
+    var timeWindowEnabled by remember { mutableStateOf(false) }
+    var timeStart by remember { mutableStateOf("00:00") }
+    var timeEnd by remember { mutableStateOf("23:59") }
 
     LaunchedEffect(roomId) { controller.loadSettingsConfig(roomId) }
+    LaunchedEffect(controller.settingsError) {
+        val err = controller.settingsError
+        if (err != null) {
+            android.widget.Toast.makeText(context, err, android.widget.Toast.LENGTH_SHORT).show()
+            controller.settingsError = null
+        }
+    }
     LaunchedEffect(controller.settingsConfig) {
         val c = controller.settingsConfig ?: return@LaunchedEffect
         if (!loaded) {
@@ -102,6 +112,14 @@ fun RoomSettingsScreen(controller: AppController, roomId: String, onBack: () -> 
             convert2Mp4 = c.optBoolean("convert2Mp4", false)
             quality = c.optString("quality", "origin").ifEmpty { "origin" }
             formatName = c.optString("formatName", "auto").ifEmpty { "auto" }
+            val ht = c.optJSONArray("handleTime")
+            if (ht != null && ht.length() >= 2) {
+                val a = if (ht.isNull(0)) "" else ht.optString(0, "")
+                val b = if (ht.isNull(1)) "" else ht.optString(1, "")
+                timeWindowEnabled = a.isNotEmpty() || b.isNotEmpty()
+                if (a.isNotEmpty()) timeStart = a
+                if (b.isNotEmpty()) timeEnd = b
+            }
             loaded = true
         }
     }
@@ -155,9 +173,9 @@ fun RoomSettingsScreen(controller: AppController, roomId: String, onBack: () -> 
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    item { SmallTitle(text = "基本信息", insideMargin = PaddingValues(horizontal = 4.dp, vertical = 2.dp)) }
+                    item { SettingsHeader("基本信息") }
                     item {
-                        Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
+                        Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
                             Column {
                                 Text(
                                     text = "房间号",
@@ -180,24 +198,24 @@ fun RoomSettingsScreen(controller: AppController, roomId: String, onBack: () -> 
                                 )
                                 Spacer(Modifier.height(10.dp))
                                 ToggleRow(
-                                    label = "自动录制",
-                                    desc = "关闭后仅手动开始录制",
+                                    label = "自动监控开播",
+                                    desc = "关闭后房间变为「已暂停」，开播不再检测、不再自动录",
                                     checked = autoRecord,
                                     onToggle = { autoRecord = !autoRecord },
                                 )
                                 Spacer(Modifier.height(8.dp))
                                 ToggleRow(
-                                    label = "发送至 webhook",
-                                    desc = "录完自动通知 webhook",
+                                    label = "录制完成通知 webhook",
+                                    desc = "录完把文件信息推给 webhook（转码/上传等规则在网页端）",
                                     checked = sendToWebhook,
                                     onToggle = { sendToWebhook = !sendToWebhook },
                                 )
                             }
                         }
                     }
-                    item { SmallTitle(text = "文件", insideMargin = PaddingValues(horizontal = 4.dp, vertical = 2.dp)) }
+                    item { SettingsHeader("文件") }
                     item {
-                        Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
+                        Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
                             Column {
                                 SelectRow(
                                     label = "录制器",
@@ -228,9 +246,41 @@ fun RoomSettingsScreen(controller: AppController, roomId: String, onBack: () -> 
                             }
                         }
                     }
-                    item { SmallTitle(text = "直播流", insideMargin = PaddingValues(horizontal = 4.dp, vertical = 2.dp)) }
+                    item { SettingsHeader("监控时间段") }
                     item {
-                        Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
+                        Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
+                            Column {
+                                ToggleRow(
+                                    label = "仅在此时间段监控",
+                                    desc = "只在这个时间段检查开播，可减少风控；不是录制时间段",
+                                    checked = timeWindowEnabled,
+                                    onToggle = { timeWindowEnabled = !timeWindowEnabled },
+                                )
+                                if (timeWindowEnabled) {
+                                    Spacer(Modifier.height(10.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        TextField(
+                                            value = timeStart,
+                                            onValueChange = { timeStart = it },
+                                            label = "开始 (HH:mm)",
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        TextField(
+                                            value = timeEnd,
+                                            onValueChange = { timeEnd = it },
+                                            label = "结束 (HH:mm)",
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    item { SettingsHeader("直播流") }
+                    item {
+                        Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
                             Column {
                                 SelectRow(
                                     label = "画质",
@@ -244,16 +294,6 @@ fun RoomSettingsScreen(controller: AppController, roomId: String, onBack: () -> 
                                     onClick = { picker = "formatName" to STREAM_FORMATS },
                                 )
                             }
-                        }
-                    }
-                    if (controller.settingsError != null) {
-                        item {
-                            Text(
-                                text = controller.settingsError ?: "",
-                                fontSize = 12.sp,
-                                color = colors.error,
-                                modifier = Modifier.padding(horizontal = 4.dp),
-                            )
                         }
                     }
                     item {
@@ -286,6 +326,20 @@ fun RoomSettingsScreen(controller: AppController, roomId: String, onBack: () -> 
                                         put("convert2Mp4", convert2Mp4)
                                         put("quality", quality)
                                         put("formatName", formatName)
+                                        put(
+                                            "handleTime",
+                                            if (timeWindowEnabled) {
+                                                org.json.JSONArray().apply {
+                                                    put(if (timeStart.isBlank()) JSONObject.NULL else timeStart.trim())
+                                                    put(if (timeEnd.isBlank()) JSONObject.NULL else timeEnd.trim())
+                                                }
+                                            } else {
+                                                org.json.JSONArray().apply {
+                                                    put(JSONObject.NULL)
+                                                    put(JSONObject.NULL)
+                                                }
+                                            },
+                                        )
                                     }
                                     scope.launch {
                                         if (controller.saveSettingsConfig(roomId, patch)) onBack()
@@ -319,7 +373,7 @@ fun RoomSettingsScreen(controller: AppController, roomId: String, onBack: () -> 
             "formatName" -> "流格式"
             else -> "选择"
         },
-        summary = "",
+        summary = null,
         onDismissRequest = { picker = null },
         onDismissFinished = { picker = null },
     ) {
@@ -338,33 +392,36 @@ fun RoomSettingsScreen(controller: AppController, roomId: String, onBack: () -> 
                 .fillMaxWidth()
                 .heightIn(max = 420.dp)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             options.forEach { (value, label) ->
                 val selected = value == selectedValue
-                MiuixButton(
-                    onClick = {
-                        when (key) {
-                            "recorderType" -> recorderType = value
-                            "videoFormat" -> videoFormat = value
-                            "quality" -> quality = value
-                            "formatName" -> formatName = value
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (selected) colors.primary.copy(alpha = 0.12f) else Color.Transparent)
+                        .clickable {
+                            when (key) {
+                                "recorderType" -> recorderType = value
+                                "videoFormat" -> videoFormat = value
+                                "quality" -> quality = value
+                                "formatName" -> formatName = value
+                            }
+                            picker = null
+                            dismiss?.invoke()
                         }
-                        picker = null
-                        dismiss?.invoke()
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = if (selected) {
-                        ButtonDefaults.buttonColorsPrimary()
-                    } else {
-                        ButtonDefaults.buttonColors(
-                            color = colors.surfaceContainerHigh,
-                            contentColor = colors.onSurfaceContainer,
-                        )
-                    },
-                    insideMargin = PaddingValues(vertical = 10.dp, horizontal = 14.dp),
+                        .padding(horizontal = 10.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(text = label, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        text = label,
+                        fontSize = 14.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (selected) colors.primary else colors.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (selected) Text(text = "✓", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.primary)
                 }
             }
             MiuixButton(
@@ -379,6 +436,24 @@ fun RoomSettingsScreen(controller: AppController, roomId: String, onBack: () -> 
                 Text(text = "取消", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
+    }
+}
+
+@Composable
+private fun SettingsHeader(title: String) {
+    val colors = MiuixTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.onSurfaceVariantSummary,
+        )
     }
 }
 
@@ -404,7 +479,13 @@ private fun SelectRow(label: String, value: String, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

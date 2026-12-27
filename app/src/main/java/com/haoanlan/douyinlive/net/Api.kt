@@ -56,13 +56,16 @@ object Api {
         }
         val callClient = if (timeoutSeconds == 25L) client else client.newBuilder()
             .readTimeout(timeoutSeconds, TimeUnit.SECONDS).build()
-        callClient.newCall(builder.build()).execute().use { res ->
-            val text = res.body?.string().orEmpty()
-            if (res.code == 401 || res.code == 403) throw ApiException("密钥不正确或已失效")
-            if (!res.isSuccessful) {
-                throw ApiException(
-                    if (text.isNotBlank() && text.length < 120) text.trim() else "请求失败 (${res.code})"
-                )
+        val res = try {
+            callClient.newCall(builder.build()).execute()
+        } catch (e: java.io.IOException) {
+            throw ApiException(netErrorMessage(e))
+        }
+        res.use {
+            val text = it.body?.string().orEmpty()
+            if (it.code == 401 || it.code == 403) throw ApiException("密钥不正确或已失效")
+            if (!it.isSuccessful) {
+                throw ApiException(httpErrorMessage(it.code, text))
             }
             if (text.isBlank()) return null
             return try {
@@ -70,6 +73,37 @@ object Api {
             } catch (e: Exception) {
                 text
             }
+        }
+    }
+
+    private fun netErrorMessage(e: java.io.IOException): String {
+        val m = e.message.orEmpty()
+        return when {
+            m.contains("Unable to resolve host") || m.contains("UnknownHost") -> "找不到服务器地址，请检查地址是否填写正确"
+            m.contains("timeout", ignoreCase = true) || e is java.net.SocketTimeoutException ->
+                "连接服务器超时，请检查网络或服务器是否在线"
+            m.contains("refused", ignoreCase = true) -> "服务器拒绝连接，请确认服务已启动"
+            else -> "连不上服务器，请检查网络或服务器地址"
+        }
+    }
+
+    private fun httpErrorMessage(code: Int, text: String): String {
+        val t = text.trim()
+        val m = Regex("^Request failed with status code (\\d+)$").find(t)
+        if (m != null) {
+            val c = m.groupValues[1].toIntOrNull() ?: code
+            return when {
+                c == 404 -> "接口不存在（404），可能后端版本不匹配"
+                c == 400 -> "请求参数不对（400）"
+                c >= 500 -> "服务器出错了（$c）"
+                else -> "请求失败（$c）"
+            }
+        }
+        return when {
+            t.isNotBlank() && t.length < 120 -> t
+            code == 404 -> "接口不存在（404）"
+            code >= 500 -> "服务器出错了（$code）"
+            else -> "请求失败（$code）"
         }
     }
 

@@ -1,6 +1,7 @@
 package com.haoanlan.douyinlive.ui
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.Context
@@ -136,6 +137,9 @@ fun RoomDetailScreen(
     var paused by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
     var downloadingId by remember { mutableStateOf<Long?>(null) }
+    var vodUrl by remember { mutableStateOf<String?>(null) }
+    var vodTitle by remember { mutableStateOf("") }
+    var vodBusyId by remember { mutableStateOf<Long?>(null) }
     val inPip = MainActivity.inPip.value
 
     LaunchedEffect(roomId) {
@@ -164,6 +168,15 @@ fun RoomDetailScreen(
         }
     }
 
+    BackHandler(enabled = fullscreen || vodUrl != null) {
+        if (fullscreen) {
+            fullscreen = false
+        } else if (vodUrl != null) {
+            vodUrl = null
+            vodTitle = ""
+        }
+    }
+
     // 直播流地址
     LaunchedEffect(room?.living, reconnectTick) {
         val r = room
@@ -189,24 +202,37 @@ fun RoomDetailScreen(
         }
     }
 
-    // 内嵌播放器（提到页面级，切全屏 / 小窗时不重建）
-    val exo = remember(streamUrl) {
-        val url = streamUrl
-        if (url != null) {
-            ExoPlayer.Builder(context).build().apply {
-                setMediaItem(MediaItem.fromUri(url))
-                playWhenReady = false
-                prepare()
-            }
-        } else null
+    // 内嵌播放器：一个 ExoPlayer 实例，直播 / 往期回放切换 MediaItem
+    val exo: ExoPlayer? = remember {
+        ExoPlayer.Builder(context).build().apply { playWhenReady = false }
     }
-    DisposableEffect(streamUrl) {
+    DisposableEffect(Unit) {
         onDispose {
             exo?.playWhenReady = false
             exo?.release()
         }
     }
+    LaunchedEffect(streamUrl, vodUrl) {
+        val url = vodUrl ?: streamUrl
+        if (url == null) {
+            exo?.stop()
+        } else {
+            exo?.setMediaItem(MediaItem.fromUri(url))
+            exo?.prepare()
+        }
+    }
     LaunchedEffect(streamUrl) { paused = false; controlsVisible = true }
+    LaunchedEffect(controller.actionError) {
+        val err = controller.actionError
+        if (err != null) {
+            Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
+            controller.actionError = null
+        }
+    }
+    LaunchedEffect(vodUrl) {
+        paused = false
+        if (vodUrl != null) audioOnly = false
+    }
     // 全屏时 4 秒后自动隐藏控件，点一下画面重新显示
     LaunchedEffect(fullscreen, controlsVisible) {
         if (fullscreen && controlsVisible) {
@@ -368,6 +394,7 @@ fun RoomDetailScreen(
                 paused = paused,
                 controlsVisible = controlsVisible,
                 fullscreen = fullscreen,
+                vodTitle = vodTitle.takeIf { vodUrl != null },
                 modifier = if (fullscreen) {
                     Modifier.fillMaxSize()
                 } else {
@@ -474,14 +501,6 @@ fun RoomDetailScreen(
                         }
                     }
                 }
-                if (controller.actionError != null) {
-                    Text(
-                        text = controller.actionError ?: "",
-                        fontSize = 12.sp,
-                        color = colors.error,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
-                    )
-                }
                 // ---- 标签页 ----
                 Row(
                     modifier = Modifier
@@ -539,7 +558,7 @@ fun RoomDetailScreen(
                             ) { dm -> DanmuRow(dm) }
                         }
                     } else {
-                        if (controller.historyLoading) {
+                        if (controller.historyLoading && controller.history.isEmpty()) {
                             item {
                                 Text(
                                     text = "正在加载…",
@@ -561,25 +580,26 @@ fun RoomDetailScreen(
                             items(controller.history, key = { it.id }) { entry ->
                                 HistoryCard(
                                     entry = entry,
-                                    onClick = { scope.launch { controller.prepareVod(entry) } },
+                                    onClick = {
+                                        if (vodBusyId == null) {
+                                            vodBusyId = entry.id
+                                            scope.launch {
+                                                val url = controller.resolveVodUrl(entry)
+                                                vodBusyId = null
+                                                if (url == null) {
+                                                    Toast.makeText(context, controller.actionError ?: "播放失败，文件可能已删除", Toast.LENGTH_SHORT).show()
+                                                } else {
+                                                    vodTitle = entry.title.trim().ifEmpty { "往期回放" }
+                                                    vodUrl = url
+                                                }
+                                            }
+                                        }
+                                    },
                                     onDownload = {
-                                        val path = entry.videoFilePath
-                                        if (path.isNullOrEmpty()) {
-                                            Toast.makeText(context, "找不到录像文件", Toast.LENGTH_SHORT).show()
-                                        } else {
+                                        if (downloadingId == null) {
                                             downloadingId = entry.id
                                             scope.launch {
-                                                val name = path.substringAfterLast('/')
-                                                val f = ServerFile(
-                                                    name = name,
-                                                    path = path,
-                                                    isDirectory = false,
-                                                    mtimeMs = entry.startTimeMs,
-                                                    size = null,
-                                                    canDelete = false,
-                                                    fileKind = null,
-                                                )
-                                                val err = controller.downloadFile(f)
+                                                val err = controller.downloadHistoryEntry(entry)
                                                 downloadingId = null
                                                 Toast.makeText(
                                                     context,
@@ -589,7 +609,8 @@ fun RoomDetailScreen(
                                             }
                                         }
                                     },
-                                    downloading = downloadingId == entry.id,
+                                    downloading = downloadingId == entry.id || vodBusyId == entry.id,
+                                    playing = vodUrl != null,
                                 )
                             }
                         }
@@ -653,6 +674,7 @@ private fun PlayerBox(
     paused: Boolean,
     controlsVisible: Boolean,
     fullscreen: Boolean,
+    vodTitle: String? = null,
     modifier: Modifier = Modifier,
     onVideoSize: (Int, Int) -> Unit = { _, _ -> },
     onRetry: () -> Unit,
@@ -662,6 +684,7 @@ private fun PlayerBox(
     onToggleFullscreen: () -> Unit,
     onTogglePause: () -> Unit,
     onToggleControls: () -> Unit,
+    onExitVod: () -> Unit = {},
 ) {
     val live = room.living || room.isRecording
     val edgeTop = if (fullscreen) WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 10.dp else 10.dp
@@ -730,7 +753,7 @@ private fun PlayerBox(
             }
         }
         // 弹幕浮层：横向飘屏
-        if (danmuOverlay && live) {
+        if (danmuOverlay && live && vodTitle == null) {
             DanmakuOverlay(
                 danmus = danmus,
                 tick = danmuTick,
@@ -740,7 +763,7 @@ private fun PlayerBox(
                     .clipToBounds(),
             )
         }
-        val showControls = controlsVisible || !live || exo == null
+        val showControls = controlsVisible || !live || streamUrl == null
         if (showControls) {
             // 顶部栏：全屏时 = 返回 + 主播名 + 省流听播；竖屏 = 状态徽章 + 省流听播
             Row(
@@ -768,6 +791,39 @@ private fun PlayerBox(
                         text = room.ownerName.ifBlank { "直播间" },
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else if (vodTitle != null) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(Color.Black.copy(alpha = 0.5f))
+                            .clickable(onClick = onExitVod)
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Image(
+                            painter = painterResource(TablerOutline.drawable.tabler_ic_arrow_left_outline),
+                            contentDescription = "返回直播",
+                            colorFilter = ColorFilter.tint(Color.White),
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "往期回放",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = vodTitle ?: "",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
                         color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -803,7 +859,7 @@ private fun PlayerBox(
                     }
                     Spacer(Modifier.weight(1f))
                 }
-                if (live) {
+                if (live && vodTitle == null) {
                     OverlayPill(
                         text = "省流听播",
                         active = audioOnly,
@@ -857,7 +913,7 @@ private fun PlayerBox(
                     }
                     Spacer(Modifier.width(8.dp))
                 }
-                if (live) {
+                if (live && vodTitle == null) {
                     OverlayIconButton(
                         icon = TablerOutline.drawable.tabler_ic_rotate_clockwise_outline,
                         label = "重连",
@@ -893,7 +949,7 @@ private fun PlayerBox(
         }
         // 中间状态
         when {
-            !live -> {
+            !live && vodTitle == null -> {
                 Box(
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -904,7 +960,7 @@ private fun PlayerBox(
                     Text(text = "未开播", fontSize = 13.sp, color = Color.White)
                 }
             }
-            exo == null && loading -> {
+            vodTitle == null && streamUrl == null && loading -> {
                 Row(
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -918,7 +974,7 @@ private fun PlayerBox(
                     Text(text = "正在连接直播流…", fontSize = 13.sp, color = Color.White)
                 }
             }
-            exo == null && error != null && !loading -> {
+            vodTitle == null && streamUrl == null && error != null && !loading -> {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
@@ -1058,6 +1114,7 @@ private fun HistoryCard(
     onClick: () -> Unit,
     onDownload: () -> Unit,
     downloading: Boolean,
+    playing: Boolean = false,
 ) {
     val colors = MiuixTheme.colorScheme
     Card(
@@ -1089,7 +1146,11 @@ private fun HistoryCard(
                     color = colors.onSurfaceVariantSummary,
                     modifier = Modifier.weight(1f),
                 )
-                SmallActionChip(label = "播放", icon = TablerOutline.drawable.tabler_ic_player_play_outline, onClick = onClick)
+                SmallActionChip(
+                    label = if (downloading && !playing) "读取中…" else "播放",
+                    icon = TablerOutline.drawable.tabler_ic_player_play_outline,
+                    onClick = onClick,
+                )
                 Spacer(Modifier.width(6.dp))
                 SmallActionChip(
                     label = if (downloading) "下载中…" else "下载",

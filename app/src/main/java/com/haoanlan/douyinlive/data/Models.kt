@@ -99,6 +99,7 @@ data class RecordHistoryEntry(
     val id: Long,
     val title: String,
     val startTimeMs: Long,
+    val endTimeMs: Long?,
     val durationSec: Long?,
     val videoFilePath: String?,
     val danmaNum: Int?,
@@ -128,9 +129,9 @@ data class RecordHistoryEntry(
                 cal.get(java.util.Calendar.HOUR_OF_DAY),
                 cal.get(java.util.Calendar.MINUTE),
             )
-            val dur = durationSec
-            if (dur != null && dur > 0) {
-                val endCal = java.util.Calendar.getInstance().apply { timeInMillis = startTimeMs + dur * 1000 }
+            val endAt = endTimeMs ?: durationSec?.let { startTimeMs + it * 1000 }
+            if (endAt != null && endAt > startTimeMs) {
+                val endCal = java.util.Calendar.getInstance().apply { timeInMillis = endAt }
                 val end = String.format(
                     Locale.US,
                     "%02d:%02d",
@@ -267,12 +268,22 @@ fun parseResolvedChannel(json: JSONObject, sourceUrl: String): ResolvedChannel =
         sourceUrl = sourceUrl,
     )
 
-fun parseHistory(json: JSONObject): RecordHistoryEntry =
-    RecordHistoryEntry(
+fun parseHistory(json: JSONObject): RecordHistoryEntry {
+    val start = json.longOrNull("record_start_time")
+        ?: json.longOrNull("start_time")
+        ?: json.longOrNull("startTime")
+        ?: json.longOrNull("live_start_time")
+        ?: 0L
+    val end = json.longOrNull("record_end_time") ?: json.longOrNull("end_time")
+    val dur = json.longOrNull("video_duration") ?: json.longOrNull("duration") ?: json.longOrNull("duration_sec")
+    return RecordHistoryEntry(
         id = json.optLong("id", 0),
         title = json.str("title"),
-        startTimeMs = json.optLong("start_time", json.optLong("startTime", 0)),
-        durationSec = json.longOrNull("duration").takeIf { it != null } ?: json.longOrNull("duration_sec"),
-        videoFilePath = json.str("video_file_path").ifEmpty { json.str("videoFilePath") }.ifEmpty { null },
+        startTimeMs = if (start > 100_000_000_000L) start else start * 1000,
+        endTimeMs = end?.let { if (it > 100_000_000_000L) it else it * 1000 },
+        durationSec = dur,
+        videoFilePath = json.str("video_file").ifEmpty { json.str("video_file_path") }
+            .ifEmpty { json.str("videoFilePath") }.ifEmpty { null },
         danmaNum = json.optInt("danma_num", json.optInt("danmaNum", 0)).takeIf { it > 0 },
     )
+}
