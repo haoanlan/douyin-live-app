@@ -100,9 +100,9 @@ class AppController(private val app: Application) {
         private set
     /** 直播间设置缓存：进直播间详情时预取，打开设置页直接用 */
     var roomSettingsCache by mutableStateOf<Map<String, JSONObject>>(emptyMap())
+        private set
     /** 文件选择器目录缓存（null = 根目录），避免每次打开都闪“正在读取” */
     val dirCache = mutableMapOf<String?, com.haoanlan.douyinlive.data.ServerFileListing>()
-        private set
 
     private var warmingCaches = false
 
