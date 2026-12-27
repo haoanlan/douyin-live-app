@@ -84,6 +84,7 @@ import top.yukonga.miuix.kmp.basic.Button as MiuixButton
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.PullToRefresh
+import top.yukonga.miuix.kmp.basic.RefreshState
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
@@ -343,6 +344,7 @@ private fun RoomsContent(
     val ptrState = rememberPullToRefreshState()
     var pullProgress by remember { mutableFloatStateOf(0f) }
     var trackPull by remember { mutableStateOf(true) }
+    val refreshState = ptrState.refreshState
     val topInset = contentPadding.calculateTopPadding()
     // 刷新中/刚刷新完：忽略库回报的进度（含收起动画），避免「正在刷新」与「下拉刷新」文字重叠闪一下
     LaunchedEffect(controller.refreshing) {
@@ -362,6 +364,7 @@ private fun RoomsContent(
         pullToRefreshState = ptrState,
         refreshTexts = listOf("", "", "", ""),
         color = Color.Transparent,
+        circleSize = 0.dp,
         onPullProgress = { if (trackPull) pullProgress = it },
         contentPadding = PaddingValues(top = topInset),
         modifier = Modifier.fillMaxSize(),
@@ -570,10 +573,15 @@ private fun RoomsContent(
     }
     }
     // 下拉刷新指示器：画在下拉出来的空白处（表头下方）
-    if (controller.refreshing || (trackPull && pullProgress > 0.01f)) {
+    val showIndicator = controller.refreshing ||
+        refreshState == RefreshState.Pulling ||
+        refreshState == RefreshState.ThresholdReached ||
+        refreshState == RefreshState.Refreshing
+    if (showIndicator) {
         PullIndicator(
             progress = pullProgress,
-            refreshing = controller.refreshing,
+            refreshing = controller.refreshing || refreshState == RefreshState.Refreshing,
+            thresholdReached = refreshState == RefreshState.ThresholdReached,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = topInset + 10.dp),
@@ -800,7 +808,12 @@ private fun RoomCard(
 }
 
 @Composable
-private fun PullIndicator(progress: Float, refreshing: Boolean, modifier: Modifier = Modifier) {
+private fun PullIndicator(
+    progress: Float,
+    refreshing: Boolean,
+    thresholdReached: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
     val colors = MiuixTheme.colorScheme
     val transition = rememberInfiniteTransition(label = "pull")
     val angle by transition.animateFloat(
@@ -842,7 +855,7 @@ private fun PullIndicator(progress: Float, refreshing: Boolean, modifier: Modifi
         Text(
             text = when {
                 refreshing -> "正在刷新…"
-                progress >= 0.25f -> "松开刷新"
+                thresholdReached || progress >= 0.25f -> "松开刷新"
                 else -> "下拉刷新"
             },
             fontSize = 11.sp,

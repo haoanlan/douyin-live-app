@@ -197,40 +197,108 @@ private fun SwitchRow(label: String, desc: String?, checked: Boolean, onChange: 
 }
 
 @Composable
-private fun ChipGroup(
+private fun SelectField(
     label: String,
     options: List<Pair<String, String>>,
     value: String?,
+    emptyHint: String = "未选择",
     onSelect: (String) -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    Column {
-        Text(text = label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.onSurface)
-        Spacer(Modifier.height(8.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            options.chunked(3).forEach { rowItems ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    rowItems.forEach { (v, l) ->
-                        val selected = value == v
-                        Box(
+    var open by remember { mutableStateOf(false) }
+    val valueLabel = options.firstOrNull { it.first == value }?.second ?: emptyHint
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable { open = true }
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = colors.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = "$valueLabel ▾",
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (value != null) colors.primary else colors.onSurfaceVariantSummary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(colors.surfaceContainerHigh)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+        )
+    }
+    if (open) {
+        WindowDialog(
+            show = true,
+            title = label,
+            summary = "",
+            onDismissRequest = { open = false },
+            onDismissFinished = { open = false },
+        ) {
+            val dismiss = LocalDismissState.current
+            Column {
+                if (options.isEmpty()) {
+                    Text(
+                        text = "没有可选项",
+                        fontSize = 13.sp,
+                        color = colors.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(vertical = 10.dp),
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    options.forEach { (v, l) ->
+                        val selected = v == value
+                        Row(
                             modifier = Modifier
+                                .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(
-                                    if (selected) colors.primary else colors.surfaceContainerHigh
-                                )
-                                .clickable { onSelect(v) }
-                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                                .background(if (selected) colors.primary.copy(alpha = 0.12f) else Color.Transparent)
+                                .clickable {
+                                    onSelect(v)
+                                    open = false
+                                }
+                                .padding(horizontal = 10.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 text = l,
-                                fontSize = 13.sp,
+                                fontSize = 14.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (selected) colors.onPrimary else colors.onSurface,
+                                color = if (selected) colors.primary else colors.onSurface,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
                             )
+                            if (selected) {
+                                Text(text = "✓", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.primary)
+                            }
                         }
                     }
                 }
+                Spacer(Modifier.height(8.dp))
+                MiuixButton(
+                    onClick = { open = false; dismiss?.invoke() },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                        color = colors.surfaceContainerHigh,
+                        contentColor = colors.onSurfaceContainer,
+                    ),
+                    insideMargin = PaddingValues(vertical = 11.dp, horizontal = 14.dp),
+                ) { Text(text = "取消", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
             }
         }
     }
@@ -494,10 +562,11 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                             )
                         }
                         "transcode" -> {
-                            ChipGroup(
-                                label = "视频预设（编码器）",
+                            SelectField(
+                                label = "视频预设",
                                 options = ffPresets.map { it.optString("id") to it.optString("name", it.optString("id")) },
                                 value = ffPresetId,
+                                emptyHint = "没有预设",
                                 onSelect = { ffPresetId = it },
                             )
                             RowDivider()
@@ -515,7 +584,7 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                             )
                         }
                         "flv" -> {
-                            ChipGroup(
+                            SelectField(
                                 label = "修复方式",
                                 options = listOf("bililive" to "录播姬", "mesio" to "mesio"),
                                 value = flvType,
@@ -552,7 +621,7 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                             )
                         }
                         "sync" -> {
-                            ChipGroup(
+                            SelectField(
                                 label = "同步网盘",
                                 options = SYNC_TYPES,
                                 value = syncType,
@@ -560,7 +629,7 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                             )
                             if (syncType == "aliyunpan") {
                                 RowDivider()
-                                ChipGroup(
+                                SelectField(
                                     label = "上传位置",
                                     options = listOf("resource" to "资源库", "backup" to "备份盘"),
                                     value = driveType,
@@ -595,7 +664,7 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                             if (users.isEmpty()) {
                                 Text(text = "网页端还没有登录 B 站账号", fontSize = 12.sp, color = colors.error)
                             } else {
-                                ChipGroup(
+                                SelectField(
                                     label = "投稿账号",
                                     options = users.map { it.optInt("uid").toString() to it.optString("name", "UID") },
                                     value = uid?.toString(),
@@ -603,7 +672,7 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                                 )
                             }
                             RowDivider()
-                            ChipGroup(
+                            SelectField(
                                 label = "投稿预设",
                                 options = presets.map { it.optString("id") to it.optString("name", it.optString("id")) },
                                 value = presetId,
