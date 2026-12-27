@@ -45,6 +45,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.glass.GlassIconButton
@@ -392,21 +393,8 @@ private fun ToggleRow(label: String, desc: String?, checked: Boolean, onToggle: 
                 Text(text = desc, fontSize = 11.sp, color = colors.onSurfaceVariantSummary)
             }
         }
-        MiuixButton(
-            onClick = onToggle,
-            colors = if (checked) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(
-                color = colors.surfaceContainerHigh,
-                contentColor = colors.onSurfaceVariantSummary,
-            ),
-            minHeight = 34.dp,
-            insideMargin = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-        ) {
-            Text(
-                text = if (checked) "开启" else "关闭",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
+        Spacer(Modifier.width(10.dp))
+        Switch(checked = checked, onCheckedChange = { onToggle() })
     }
 }
 
