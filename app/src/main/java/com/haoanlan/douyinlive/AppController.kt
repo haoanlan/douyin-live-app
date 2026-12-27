@@ -35,6 +35,7 @@ import com.haoanlan.douyinlive.net.listFiles
 import com.haoanlan.douyinlive.net.listTasks
 import com.haoanlan.douyinlive.net.pauseTask
 import com.haoanlan.douyinlive.net.previewFileText
+import com.haoanlan.douyinlive.net.recordHistoryFileInfo
 import com.haoanlan.douyinlive.net.recordHistoryFileUrl
 import com.haoanlan.douyinlive.net.removeTasks
 import com.haoanlan.douyinlive.net.resumeTask
