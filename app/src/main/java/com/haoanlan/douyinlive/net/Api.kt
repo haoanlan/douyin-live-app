@@ -36,15 +36,18 @@ object Api {
         query: Map<String, String> = emptyMap(),
         body: JSONObject? = null,
         timeoutSeconds: Long = 25,
+        baseOverride: String? = null,
+        keyOverride: String? = null,
     ): Any? {
-        val base = baseUrl.trim().trimEnd('/')
+        val base = (baseOverride ?: baseUrl).trim().trimEnd('/')
         if (base.isEmpty()) throw ApiException("未配置服务器地址")
         val urlBuilder = (base + path).toHttpUrlOrNull()?.newBuilder() ?: throw ApiException("服务器地址无效")
         query.forEach { (k, v) -> urlBuilder.addQueryParameter(k, v) }
         val builder = Request.Builder()
             .url(urlBuilder.build())
             .header("Accept", "application/json, text/plain, */*")
-        if (passkey.isNotEmpty()) builder.header("Authorization", passkey)
+        val key = keyOverride ?: passkey
+        if (key.isNotEmpty()) builder.header("Authorization", key)
         if (method == "GET") {
             builder.get()
         } else {
@@ -79,6 +82,16 @@ object Api {
     }
 
     fun pingVersion(): String = request("GET", "/common/version")?.toString()?.trim().orEmpty()
+
+    fun pingVersionAt(base: String, key: String): String =
+        request("GET", "/common/version", timeoutSeconds = 8, baseOverride = base, keyOverride = key)
+            ?.toString()?.trim().orEmpty()
+
+    fun getConfig(): JSONObject = request("GET", "/config") as? JSONObject ?: JSONObject()
+
+    fun putConfig(config: JSONObject) {
+        request("POST", "/config", body = config)
+    }
 
     fun listRooms(fetchLiveInfo: Boolean = false): List<RecorderItem> {
         val items = LinkedHashMap<String, RecorderItem>()

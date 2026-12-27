@@ -11,6 +11,8 @@ import androidx.compose.runtime.setValue
 import com.haoanlan.douyinlive.data.QueueTaskItem
 import com.haoanlan.douyinlive.data.DanmuMessage
 import com.haoanlan.douyinlive.data.DiskSpaceInfo
+import org.json.JSONArray
+import com.haoanlan.douyinlive.data.ServerProfile
 import org.json.JSONObject
 import com.haoanlan.douyinlive.data.RecordHistoryEntry
 import com.haoanlan.douyinlive.data.RecorderItem
@@ -60,6 +62,30 @@ class AppController(private val app: Application) {
         private set
     var themeMode by mutableStateOf(prefs.getString("theme_mode", "system") ?: "system")
         private set
+
+    // ---- 多服务器 ----
+    var servers by mutableStateOf<List<ServerProfile>>(emptyList())
+        private set
+    var activeServerId by mutableStateOf(prefs.getString("active_server_id", "") ?: "")
+        private set
+    /** id -> true 在线 / false 离线 / null 检测中（无记录=未检测） */
+    var serverStatus by mutableStateOf<Map<String, Boolean?>>(emptyMap())
+        private set
+    var serverChecking by mutableStateOf(false)
+        private set
+
+    // ---- 工具全局配置（/config） ----
+    var globalConfig by mutableStateOf<JSONObject?>(null)
+        private set
+    var globalConfigLoading by mutableStateOf(false)
+        private set
+    var globalConfigSaving by mutableStateOf(false)
+        private set
+    var globalConfigError by mutableStateOf<String?>(null)
+
+    val appVersion: String = runCatching {
+        app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: ""
+    }.getOrDefault("")
 
     var rooms by mutableStateOf<List<RecorderItem>>(emptyList())
         private set
@@ -180,8 +206,47 @@ class AppController(private val app: Application) {
     }
 
     init {
+        migrateLegacyServer()
         Api.baseUrl = server
         Api.passkey = passkey
+    }
+
+    private fun loadServers() {
+        val raw = prefs.getString("servers", "") ?: ""
+        if (raw.isBlank()) return
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return
+        val list = ArrayList<ServerProfile>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val p = ServerProfile.fromJson(o)
+            if (p.id.isNotEmpty() && p.url.isNotEmpty()) list.add(p)
+        }
+        servers = list
+    }
+
+    private fun persistServers() {
+        val arr = JSONArray()
+        servers.forEach { arr.put(it.toJson()) }
+        prefs.edit().putString("servers", arr.toString()).apply()
+    }
+
+    /** 老版本只有一个 server/passkey，迁移成一条记录 */
+    private fun migrateLegacyServer() {
+        loadServers()
+        val legacyUrl = prefs.getString("server", "") ?: ""
+        if (servers.isEmpty() && legacyUrl.isNotEmpty()) {
+            val p = ServerProfile(
+                id = "s" + System.currentTimeMillis(),
+                name = legacyUrl.substringAfter("://", legacyUrl).substringBefore("/"),
+                url = legacyUrl,
+                passkey = prefs.getString("passkey", "") ?: "",
+                version = prefs.getString("version", "") ?: "",
+            )
+            servers = listOf(p)
+            activeServerId = p.id
+            prefs.edit().putString("active_server_id", p.id).apply()
+            persistServers()
+        }
     }
 
     fun updateThemeMode(mode: String) {
@@ -200,7 +265,9 @@ class AppController(private val app: Application) {
         return msg.contains("密钥")
     }
 
-    suspend fun connect(serverRaw: String, key: String): String? = withContext(Dispatchers.IO) {
+    private fun hostOf(url: String): String = url.substringAfter("://", url).substringBefore("/")
+
+    suspend fun connect(serverRaw: String, key: String, name: String? = null): String? = withContext(Dispatchers.IO) {
         val s = normalizeServer(serverRaw)
         if (s.isEmpty()) return@withContext "请输入服务器地址"
         val prevServer = server
@@ -210,7 +277,26 @@ class AppController(private val app: Application) {
         try {
             val v = Api.pingVersion()
             if (v.isEmpty()) throw ApiException("服务器没有返回版本信息")
-            prefs.edit().putString("server", s).putString("passkey", key).putString("version", v).apply()
+            val label = name?.trim().orEmpty().ifEmpty { hostOf(s) }
+            val existing = servers.firstOrNull { it.url == s }
+            val profile = existing?.copy(name = label, passkey = key, version = v.take(60))
+                ?: ServerProfile(
+                    id = "s" + System.currentTimeMillis(),
+                    name = label,
+                    url = s,
+                    passkey = key,
+                    version = v.take(60),
+                )
+            servers = if (existing != null) servers.map { if (it.id == existing.id) profile else it }
+            else servers + profile
+            activeServerId = profile.id
+            persistServers()
+            prefs.edit()
+                .putString("server", s)
+                .putString("passkey", key)
+                .putString("version", v.take(60))
+                .putString("active_server_id", profile.id)
+                .apply()
             server = s
             passkey = key
             version = v.take(60)
@@ -223,15 +309,148 @@ class AppController(private val app: Application) {
         }
     }
 
+    private fun clearServerData() {
+        rooms = emptyList()
+        roomsLoaded = false
+        history = emptyList()
+        tasks = emptyList()
+        tasksLoaded = false
+        filesSelectMode = false
+        selectedPaths = emptySet()
+        diskSpace = null
+        globalConfig = null
+        globalConfigError = null
+        liveCache = emptyMap()
+        liveFalseStreak.clear()
+    }
+
+    /** 切换到已保存的服务器 */
+    suspend fun switchServer(id: String): String? {
+        val p = servers.firstOrNull { it.id == id } ?: return "服务器不存在"
+        val prevServer = server
+        val prevKey = passkey
+        Api.baseUrl = p.url
+        Api.passkey = p.passkey
+        val v = withContext(Dispatchers.IO) {
+            runCatching { Api.pingVersion() }.getOrNull()
+        }
+        if (v.isNullOrEmpty()) {
+            Api.baseUrl = prevServer
+            Api.passkey = prevKey
+            serverStatus = serverStatus + (id to false)
+            return "连不上 ${p.displayName}"
+        }
+        clearServerData()
+        activeServerId = id
+        server = p.url
+        passkey = p.passkey
+        version = v.take(60)
+        loggedIn = true
+        persistServers()
+        prefs.edit()
+            .putString("server", p.url)
+            .putString("passkey", p.passkey)
+            .putString("version", v.take(60))
+            .putString("active_server_id", id)
+            .apply()
+        serverStatus = serverStatus + (id to true)
+        refreshRooms(true)
+        return null
+    }
+
+    fun renameServer(id: String, name: String) {
+        val label = name.trim()
+        if (label.isEmpty()) return
+        servers = servers.map { if (it.id == id) it.copy(name = label) else it }
+        persistServers()
+    }
+
+    fun removeServer(id: String) {
+        val rest = servers.filter { it.id != id }
+        servers = rest
+        persistServers()
+        serverStatus = serverStatus - id
+        if (activeServerId == id) {
+            val next = rest.firstOrNull()
+            if (next == null) {
+                logout()
+            } else {
+                activeServerId = next.id
+                server = next.url
+                passkey = next.passkey
+                version = next.version
+                Api.baseUrl = next.url
+                Api.passkey = next.passkey
+                clearServerData()
+                persistServers()
+                prefs.edit()
+                    .putString("server", next.url)
+                    .putString("passkey", next.passkey)
+                    .putString("version", next.version)
+                    .putString("active_server_id", next.id)
+                    .apply()
+            }
+        }
+    }
+
+    /** 检测所有已保存服务器的在线状态 */
+    suspend fun pingServers() {
+        if (serverChecking) return
+        serverChecking = true
+        serverStatus = servers.associate { it.id to null }
+        try {
+            val result = withContext(Dispatchers.IO) {
+                servers.map { p ->
+                    p.id to runCatching { Api.pingVersionAt(p.url, p.passkey).isNotEmpty() }.getOrDefault(false)
+                }.toMap()
+            }
+            serverStatus = result
+        } finally {
+            serverChecking = false
+        }
+    }
+
+    suspend fun loadGlobalConfig() {
+        globalConfigLoading = true
+        globalConfigError = null
+        try {
+            globalConfig = withContext(Dispatchers.IO) { Api.getConfig() }
+        } catch (e: Exception) {
+            if (isAuthError(e)) logout() else globalConfigError = e.message ?: "读取配置失败"
+        } finally {
+            globalConfigLoading = false
+        }
+    }
+
+    /** 修改 /config 里的单个键（其余键原样回传） */
+    suspend fun saveGlobalConfig(key: String, value: Any): Boolean {
+        globalConfigSaving = true
+        globalConfigError = null
+        try {
+            return withContext(Dispatchers.IO) {
+                val current = JSONObject(Api.getConfig().toString())
+                current.put(key, value)
+                Api.putConfig(current)
+                globalConfig = current
+                true
+            }
+        } catch (e: Exception) {
+            if (isAuthError(e)) logout() else globalConfigError = e.message ?: "保存失败"
+            false
+        } finally {
+            globalConfigSaving = false
+        }
+    }
+
     fun logout() {
-        prefs.edit().remove("server").remove("passkey").remove("version").apply()
+        prefs.edit().remove("server").remove("passkey").remove("version").remove("active_server_id").apply()
         server = ""
         passkey = ""
         version = ""
+        activeServerId = ""
         Api.baseUrl = ""
         Api.passkey = ""
-        rooms = emptyList()
-        roomsLoaded = false
+        clearServerData()
         loggedIn = false
     }
 

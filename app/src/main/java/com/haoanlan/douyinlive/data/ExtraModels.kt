@@ -241,3 +241,31 @@ fun convertEmoticons(text: String): String {
     }
     return out
 }
+
+
+data class ServerProfile(
+    val id: String,
+    val name: String,
+    val url: String,
+    val passkey: String,
+    val version: String = "",
+) {
+    val displayName: String get() = name.ifBlank { url }
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("name", name)
+        put("url", url)
+        put("passkey", passkey)
+        put("version", version)
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject) = ServerProfile(
+            id = o.optString("id"),
+            name = o.optString("name"),
+            url = o.optString("url"),
+            passkey = o.optString("passkey"),
+            version = o.optString("version"),
+        )
+    }
+}
