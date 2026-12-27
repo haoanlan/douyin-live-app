@@ -482,9 +482,12 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
     val cachedV2 = cachedToolCfg?.optJSONObject("video2mp4")
     val cachedMerge = cachedToolCfg?.optJSONObject("videoMerge")
     val cachedFlv = cachedToolCfg?.optJSONObject("flvRepair")
+    val cachedUsers = controller.biliUsersCache
+    val cachedVideoPresets = controller.videoPresetsCache
     val cacheReady = when (tool) {
         "transcode", "cut" -> cachedCfg != null && cachedFf != null && (tool != "transcode" || cachedDm != null)
         "merge", "flv" -> cachedCfg != null
+        "upload" -> cachedUsers != null && cachedVideoPresets != null
         "sync" -> true
         else -> false
     }
@@ -513,10 +516,10 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
     var driveType by remember { mutableStateOf("resource") }
     var targetPath by remember { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
-    var users by remember { mutableStateOf(listOf<JSONObject>()) }
-    var presets by remember { mutableStateOf(listOf<JSONObject>()) }
-    var uid by remember { mutableStateOf<Int?>(null) }
-    var presetId by remember { mutableStateOf<String?>(null) }
+    var users by remember { mutableStateOf(cachedUsers ?: emptyList<JSONObject>()) }
+    var presets by remember { mutableStateOf(cachedVideoPresets ?: emptyList<JSONObject>()) }
+    var uid by remember { mutableStateOf((cachedUsers?.firstOrNull()?.optInt("uid") ?: 0).takeIf { it != 0 }) }
+    var presetId by remember { mutableStateOf(cachedVideoPresets?.firstOrNull()?.optString("id")) }
     var running by remember { mutableStateOf(false) }
     var resultOk by remember { mutableStateOf<Boolean?>(null) }
     var resultMsg by remember { mutableStateOf("") }
@@ -547,7 +550,7 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
     }
 
     LaunchedEffect(tool) {
-        if (cfgLoaded && tool != "upload") return@LaunchedEffect
+        if (cfgLoaded) return@LaunchedEffect
         try {
             val cfg = withContext(Dispatchers.IO) { runCatching { Api.getConfig() }.getOrNull() }
             val toolCfg = cfg?.optJSONObject("tool")

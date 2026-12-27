@@ -106,23 +106,26 @@ fun RoomSettingsScreen(
     val backIcon = MiuixIcons.Symbol.ChevronBackward.toImageVector()
     val room = controller.rooms.firstOrNull { it.id == roomId }
 
-    var loaded by remember { mutableStateOf(false) }
-    var remarks by remember { mutableStateOf("") }
-    var remarksSaved by remember { mutableStateOf("") }
-    var autoRecord by remember { mutableStateOf(true) }
-    var onlyAudio by remember { mutableStateOf(false) }
-    var notify by remember { mutableStateOf(true) }
-    var sendToWebhook by remember { mutableStateOf(false) }
-    var recorderType by remember { mutableStateOf("auto") }
-    var videoFormat by remember { mutableStateOf("auto") }
-    var segment by remember { mutableStateOf("30") }
-    var convert2Mp4 by remember { mutableStateOf(false) }
-    var quality by remember { mutableStateOf("origin") }
-    var formatName by remember { mutableStateOf("auto") }
+    // 详情页已预取过这个直播间的配置 → 直接同步渲染，不再闪“正在加载设置”
+    val pre = if (controller.settingsRoomId == roomId) controller.settingsConfig else null
+    val init = remember(roomId) { buildRoomSettingsInit(pre, controller.settingsGlobal, room?.providerId ?: "") }
+    var loaded by remember { mutableStateOf(pre != null) }
+    var remarks by remember { mutableStateOf(init.remarks) }
+    var remarksSaved by remember { mutableStateOf(init.remarks) }
+    var autoRecord by remember { mutableStateOf(init.autoRecord) }
+    var onlyAudio by remember { mutableStateOf(init.onlyAudio) }
+    var notify by remember { mutableStateOf(init.notify) }
+    var sendToWebhook by remember { mutableStateOf(init.sendToWebhook) }
+    var recorderType by remember { mutableStateOf(init.recorderType) }
+    var videoFormat by remember { mutableStateOf(init.videoFormat) }
+    var segment by remember { mutableStateOf(init.segment) }
+    var convert2Mp4 by remember { mutableStateOf(init.convert2Mp4) }
+    var quality by remember { mutableStateOf(init.quality) }
+    var formatName by remember { mutableStateOf(init.formatName) }
     var picker by remember { mutableStateOf<Pair<String, List<Pair<String, String>>>?>(null) }
-    var timeWindowEnabled by remember { mutableStateOf(false) }
-    var timeStart by remember { mutableStateOf("00:00") }
-    var timeEnd by remember { mutableStateOf("23:59") }
+    var timeWindowEnabled by remember { mutableStateOf(init.timeWindowEnabled) }
+    var timeStart by remember { mutableStateOf(init.timeStart) }
+    var timeEnd by remember { mutableStateOf(init.timeEnd) }
     var pending by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
@@ -131,7 +134,7 @@ fun RoomSettingsScreen(
     }
 
     LaunchedEffect(roomId) {
-        loaded = false
+        if (pre == null) loaded = false
         controller.loadSettingsConfig(roomId)
     }
     LaunchedEffect(controller.settingsError) {
@@ -144,42 +147,22 @@ fun RoomSettingsScreen(
     LaunchedEffect(controller.settingsConfig) {
         val c = controller.settingsConfig ?: return@LaunchedEffect
         if (loaded) return@LaunchedEffect
-        remarks = c.optString("remarks", "")
-        remarksSaved = remarks
-        autoRecord = !c.optBoolean("disableAutoCheck", false)
-        onlyAudio = c.optBoolean("onlyAudio", false)
-        notify = c.optBoolean("liveStartNotification", true)
-        sendToWebhook = c.optBoolean("sendToWebhook", false)
-        // 与网页一致：不在 noGlobalFollowFields 里的字段生效值来自全局配置
-        val ngArr = c.optJSONArray("noGlobalFollowFields")
-        val follow = HashSet<String>()
-        if (ngArr != null) for (i in 0 until ngArr.length()) follow.add(ngArr.optString(i))
-        fun effective(field: String, def: String): String {
-            if (field in follow) return c.optString(field, def).ifEmpty { def }
-            val g = controller.settingsGlobal
-            if (g == null) return c.optString(field, def).ifEmpty { def }
-            if (field == "quality" || field == "formatName") {
-                val v = g.optJSONObject(providerKeyOf(room?.providerId ?: ""))?.optString(field, "").orEmpty()
-                if (v.isNotEmpty()) return v
-            }
-            val v = g.optString(field, "")
-            return v.ifEmpty { c.optString(field, def).ifEmpty { def } }
-        }
-        recorderType = effective("recorderType", "ffmpeg")
-        videoFormat = effective("videoFormat", "auto")
-        segment = effective("segment", "30")
-        quality = effective("quality", "origin")
-        formatName = effective("formatName", "auto")
-        convert2Mp4 = if ("convert2Mp4" in follow) c.optBoolean("convert2Mp4", false)
-        else controller.settingsGlobal?.optBoolean("convert2Mp4", false) ?: c.optBoolean("convert2Mp4", false)
-        val ht = c.optJSONArray("handleTime")
-        if (ht != null && ht.length() >= 2) {
-            val a = if (ht.isNull(0)) "" else ht.optString(0, "")
-            val b = if (ht.isNull(1)) "" else ht.optString(1, "")
-            timeWindowEnabled = a.isNotEmpty() || b.isNotEmpty()
-            if (a.isNotEmpty()) timeStart = a
-            if (b.isNotEmpty()) timeEnd = b
-        }
+        val i = buildRoomSettingsInit(c, controller.settingsGlobal, room?.providerId ?: "")
+        remarks = i.remarks
+        remarksSaved = i.remarks
+        autoRecord = i.autoRecord
+        onlyAudio = i.onlyAudio
+        notify = i.notify
+        sendToWebhook = i.sendToWebhook
+        recorderType = i.recorderType
+        videoFormat = i.videoFormat
+        segment = i.segment
+        convert2Mp4 = i.convert2Mp4
+        quality = i.quality
+        formatName = i.formatName
+        timeWindowEnabled = i.timeWindowEnabled
+        timeStart = i.timeStart
+        timeEnd = i.timeEnd
         loaded = true
     }
 
@@ -792,6 +775,76 @@ private fun SelectRow(label: String, value: String, onClick: () -> Unit) {
     }
 }
 
+
+private data class RoomSettingsInit(
+    val remarks: String,
+    val autoRecord: Boolean,
+    val onlyAudio: Boolean,
+    val notify: Boolean,
+    val sendToWebhook: Boolean,
+    val recorderType: String,
+    val videoFormat: String,
+    val segment: String,
+    val convert2Mp4: Boolean,
+    val quality: String,
+    val formatName: String,
+    val timeWindowEnabled: Boolean,
+    val timeStart: String,
+    val timeEnd: String,
+)
+
+/** 与网页一致：不在 noGlobalFollowFields 里的字段取全局 recorder 的生效值 */
+private fun buildRoomSettingsInit(c: JSONObject?, g: JSONObject?, providerId: String): RoomSettingsInit {
+    val defaults = RoomSettingsInit(
+        remarks = "", autoRecord = true, onlyAudio = false, notify = true, sendToWebhook = false,
+        recorderType = "auto", videoFormat = "auto", segment = "30", convert2Mp4 = false,
+        quality = "origin", formatName = "auto", timeWindowEnabled = false,
+        timeStart = "00:00", timeEnd = "23:59",
+    )
+    if (c == null) return defaults
+    val ngArr = c.optJSONArray("noGlobalFollowFields")
+    val follow = HashSet<String>()
+    if (ngArr != null) for (i in 0 until ngArr.length()) follow.add(ngArr.optString(i))
+    fun effective(field: String, def: String): String {
+        if (field in follow) return c.optString(field, def).ifEmpty { def }
+        if (g == null) return c.optString(field, def).ifEmpty { def }
+        if (field == "quality" || field == "formatName") {
+            val v = g.optJSONObject(providerKeyOf(providerId))?.optString(field, "").orEmpty()
+            if (v.isNotEmpty()) return v
+        }
+        val v = g.optString(field, "")
+        return v.ifEmpty { c.optString(field, def).ifEmpty { def } }
+    }
+    var tw = false
+    var ts = "00:00"
+    var te = "23:59"
+    val ht = c.optJSONArray("handleTime")
+    if (ht != null && ht.length() >= 2) {
+        val a = if (ht.isNull(0)) "" else ht.optString(0, "")
+        val b = if (ht.isNull(1)) "" else ht.optString(1, "")
+        tw = a.isNotEmpty() || b.isNotEmpty()
+        if (a.isNotEmpty()) ts = a
+        if (b.isNotEmpty()) te = b
+    }
+    val convert = if ("convert2Mp4" in follow) c.optBoolean("convert2Mp4", false)
+    else g?.optBoolean("convert2Mp4", false) ?: c.optBoolean("convert2Mp4", false)
+    return RoomSettingsInit(
+        remarks = c.optString("remarks", ""),
+        autoRecord = !c.optBoolean("disableAutoCheck", false),
+        onlyAudio = c.optBoolean("onlyAudio", false),
+        notify = c.optBoolean("liveStartNotification", true),
+        sendToWebhook = c.optBoolean("sendToWebhook", false),
+        recorderType = effective("recorderType", "ffmpeg"),
+        videoFormat = effective("videoFormat", "auto"),
+        segment = effective("segment", "30"),
+        convert2Mp4 = convert,
+        quality = effective("quality", "origin"),
+        formatName = effective("formatName", "auto"),
+        timeWindowEnabled = tw,
+        timeStart = ts,
+        timeEnd = te,
+    )
+}
 
 private fun providerKeyOf(providerId: String): String = when {
     providerId.contains("douyin", true) -> "douyin"

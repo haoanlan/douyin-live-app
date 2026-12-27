@@ -92,16 +92,63 @@ class AppController(private val app: Application) {
         private set
     var danmuPresetCache by mutableStateOf<List<JSONObject>?>(null)
         private set
+    var biliUsersCache by mutableStateOf<List<JSONObject>?>(null)
+        private set
+    var videoPresetsCache by mutableStateOf<List<JSONObject>?>(null)
+        private set
+    /** 直播间设置缓存：进直播间详情时预取，打开设置页直接用 */
+    var roomSettingsCache by mutableStateOf<Map<String, JSONObject>>(emptyMap())
+        private set
 
     suspend fun warmToolCaches(force: Boolean = false) {
-        if (!force && toolConfigCache != null && ffPresetCache != null && danmuPresetCache != null) return
+        if (!force && toolConfigCache != null && ffPresetCache != null && danmuPresetCache != null &&
+            biliUsersCache != null && videoPresetsCache != null
+        ) return
         try {
-            val cfg = withContext(Dispatchers.IO) { Api.getConfig() }
-            val ff = withContext(Dispatchers.IO) { Api.ffmpegPresetOptions() }
-            val dm = withContext(Dispatchers.IO) { Api.danmuPresets() }
-            toolConfigCache = cfg
-            ffPresetCache = ff
-            danmuPresetCache = dm
+            toolConfigCache = withContext(Dispatchers.IO) { Api.getConfig() }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+        try {
+            ffPresetCache = withContext(Dispatchers.IO) { Api.ffmpegPresetOptions() }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+        try {
+            danmuPresetCache = withContext(Dispatchers.IO) { Api.danmuPresets() }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+        try {
+            biliUsersCache = withContext(Dispatchers.IO) { Api.biliUsers() }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+        try {
+            videoPresetsCache = withContext(Dispatchers.IO) { Api.videoPresets() }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
+
+    suspend fun prefetchRoomSettings(id: String) {
+        if (roomSettingsCache.containsKey(id)) return
+        try {
+            val cfg = withContext(Dispatchers.IO) { Api.getRecorderConfig(id) }
+            if (cfg.length() > 0) {
+                roomSettingsCache = roomSettingsCache + (id to cfg)
+                if (settingsRoomId == null || settingsRoomId == id) {
+                    settingsRoomId = id
+                    settingsConfig = JSONObject(cfg.toString())
+                    settingsGlobal = toolConfigCache?.optJSONObject("recorder") ?: settingsGlobal
+                    settingsLoading = false
+                }
+            }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -167,6 +214,7 @@ class AppController(private val app: Application) {
 
     // ---- 直播间设置（网页标准配置） ----
     var settingsConfig by mutableStateOf<JSONObject?>(null)
+    var settingsRoomId by mutableStateOf<String?>(null)
     var settingsLoading by mutableStateOf(false)
         private set
     var settingsSaving by mutableStateOf(false)
@@ -179,17 +227,28 @@ class AppController(private val app: Application) {
         private set
 
     suspend fun loadSettingsConfig(id: String) {
-        settingsLoading = true
         settingsError = null
         settingsSaved = false
+        settingsRoomId = id
+        val cachedRoom = roomSettingsCache[id]
+        val cachedGlobal = toolConfigCache?.optJSONObject("recorder")
+        if (cachedRoom != null && cachedGlobal != null) {
+            settingsLoading = false
+            settingsGlobal = cachedGlobal
+            settingsConfig = JSONObject(cachedRoom.toString())
+            return
+        }
+        settingsLoading = true
         settingsConfig = null
         try {
-            settingsGlobal = withContext(Dispatchers.IO) {
+            settingsGlobal = cachedGlobal ?: withContext(Dispatchers.IO) {
                 runCatching { Api.getConfig().optJSONObject("recorder") }.getOrNull()
             }
-            settingsConfig = withContext(Dispatchers.IO) {
+            val cfg = cachedRoom?.let { JSONObject(it.toString()) } ?: withContext(Dispatchers.IO) {
                 JSONObject(Api.getRecorderConfig(id).toString())
             }
+            settingsConfig = cfg
+            if (roomSettingsCache[id] == null) roomSettingsCache = roomSettingsCache + (id to JSONObject(cfg.toString()))
         } catch (e: kotlinx.coroutines.CancellationException) {
      throw e
  } catch (e: Exception) {
@@ -203,18 +262,22 @@ class AppController(private val app: Application) {
         settingsSaving = true
         settingsError = null
         try {
-            withContext(Dispatchers.IO) {
+            val saved = withContext(Dispatchers.IO) {
                 val current = JSONObject(Api.getRecorderConfig(id).toString())
+                current.put("id", id)
                 val it = patch.keys()
                 while (it.hasNext()) {
                     val k = it.next()
                     current.put(k, patch.get(k))
                 }
                 Api.putRecorder(id, current)
+                current
             }
+            roomSettingsCache = roomSettingsCache + (id to JSONObject(saved.toString()))
             settingsSaved = true
             refreshRooms(false, silent = true)
-            loadSettingsConfig(id)
+            settingsConfig = JSONObject(saved.toString())
+            settingsGlobal = toolConfigCache?.optJSONObject("recorder") ?: settingsGlobal
             return true
         } catch (e: kotlinx.coroutines.CancellationException) {
      throw e
@@ -242,6 +305,7 @@ class AppController(private val app: Application) {
                 current
             }
             settingsConfig = updated
+            roomSettingsCache = roomSettingsCache + (id to JSONObject(updated.toString()))
             refreshRooms(false, silent = true)
             return true
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -399,6 +463,12 @@ class AppController(private val app: Application) {
         toolConfigCache = null
         ffPresetCache = null
         danmuPresetCache = null
+        biliUsersCache = null
+        videoPresetsCache = null
+        roomSettingsCache = emptyMap()
+        settingsConfig = null
+        settingsGlobal = null
+        settingsRoomId = null
         listError = null
         tasksError = null
         actionError = null

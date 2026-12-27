@@ -161,6 +161,7 @@ fun RoomDetailScreen(
         } else {
             controller.refreshRooms(false, silent = true)
         }
+        controller.prefetchRoomSettings(roomId)
     }
     LaunchedEffect(Unit) {
         while (true) {
