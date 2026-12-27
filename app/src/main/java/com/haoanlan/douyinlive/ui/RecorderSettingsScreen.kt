@@ -36,7 +36,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
@@ -391,6 +393,7 @@ fun RecorderSettingsScreen(controller: AppController, onBack: () -> Unit) {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = padding.calculateTopPadding())
+                .padding(bottom = padding.calculateBottomPadding())
                 .padding(horizontal = 16.dp),
         ) {
             Row(
@@ -419,6 +422,7 @@ fun RecorderSettingsScreen(controller: AppController, onBack: () -> Unit) {
                 }
             }
             val c = cfg
+            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
             when {
                 c == null && loadError == null -> Box(
                     modifier = Modifier.fillMaxSize(),
@@ -485,6 +489,19 @@ fun RecorderSettingsScreen(controller: AppController, onBack: () -> Unit) {
                     }
                     Spacer(Modifier.height(14.dp))
                 }
+            }
+            // 顶部渐变：列表从标签栏下方滚过时不硬切（叠在内容上）
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(26.dp)
+                    .align(Alignment.TopCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(colors.surface, colors.surface.copy(alpha = 0f))
+                        )
+                    ),
+            )
             }
         }
     }
