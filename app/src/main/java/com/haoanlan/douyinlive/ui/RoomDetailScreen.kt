@@ -810,6 +810,16 @@ private fun PlayerBox(
                 Text(text = "省流听播中…", fontSize = 13.sp, color = Color.White.copy(alpha = 0.7f))
             }
         }
+        // 透明点击层：AndroidView(PlayerView) 会吃掉触摸事件，盖一层让点画面能显隐控件
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                    onClick = onToggleControls,
+                ),
+        )
         // 弹幕浮层：横向飘屏
         if (danmuOverlay && live && vodTitle == null) {
             DanmakuOverlay(

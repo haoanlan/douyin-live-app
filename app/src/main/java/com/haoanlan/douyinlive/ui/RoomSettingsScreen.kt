@@ -649,6 +649,7 @@ fun RoomSettingsScreen(
                     }
                 }
             }
+            Spacer(Modifier.height(12.dp))
             MiuixButton(
                 onClick = { picker = null; dismiss?.invoke() },
                 modifier = Modifier.fillMaxWidth(),

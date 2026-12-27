@@ -1,10 +1,14 @@
 package com.haoanlan.douyinlive.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -29,41 +34,65 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.haoanlan.douyinlive.AppController
 import com.haoanlan.douyinlive.data.ServerFile
+import com.haoanlan.douyinlive.data.formatHms
 import com.haoanlan.douyinlive.net.Api
-import com.haoanlan.douyinlive.net.biliUsers
+import com.haoanlan.douyinlive.net.ApiException
+import com.haoanlan.douyinlive.net.burnVideoimport com.haoanlan.douyinlive.net.biliUsers
 import com.haoanlan.douyinlive.net.cutVideo
+import com.haoanlan.douyinlive.net.danmuPresets
 import com.haoanlan.douyinlive.net.ffmpegPresets
 import com.haoanlan.douyinlive.net.flvRepairFile
 import com.haoanlan.douyinlive.net.listFiles
 import com.haoanlan.douyinlive.net.mergeVideos
+import com.haoanlan.douyinlive.net.mergeXml
 import com.haoanlan.douyinlive.net.syncFile
 import com.haoanlan.douyinlive.net.transcodeVideo
 import com.haoanlan.douyinlive.net.uploadToBili
 import com.haoanlan.douyinlive.net.videoPresets
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import com.composables.icons.tabler.outline.R as TablerOutline
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Button as MiuixButton
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -294,7 +323,7 @@ private fun OptionDialog(
                     }
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(12.dp))
             MiuixButton(
                 onClick = { onDismiss(); dismiss?.invoke() },
                 modifier = Modifier.fillMaxWidth(),
@@ -423,6 +452,7 @@ private fun CompactField(
 fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val def = TOOLS.firstOrNull { it.key == tool }
     val backIcon = MiuixIcons.Symbol.ChevronBackward.toImageVector()
     val multi = def?.multi ?: true
@@ -430,13 +460,22 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
 
     var picked by remember { mutableStateOf(listOf<ServerFile>()) }
     var pickerOpen by remember { mutableStateOf(false) }
-    var ss by remember { mutableStateOf("") }
-    var to by remember { mutableStateOf("") }
     var keepFirstMeta by remember { mutableStateOf(true) }
+    var mergeXml by remember { mutableStateOf(false) }
+    var mergeSaveOrigin by remember { mutableStateOf(true) }
+    var mergeOutputDir by remember { mutableStateOf("") }
+    var mergeOutputName by remember { mutableStateOf("") }
     var removeOrigin by remember { mutableStateOf(false) }
     var flvType by remember { mutableStateOf("bililive") }
     var ffPresets by remember { mutableStateOf(listOf<JSONObject>()) }
     var ffPresetId by remember { mutableStateOf<String?>(null) }
+    var danmuPresets by remember { mutableStateOf(listOf<JSONObject>()) }
+    var danmaPresetId by remember { mutableStateOf<String?>(null) }
+    var hotProgress by remember { mutableStateOf(false) }
+    var homeCfg by remember { mutableStateOf<JSONObject?>(null) }
+    var saveType by remember { mutableStateOf("1") }
+    var savePath by remember { mutableStateOf("") }
+    var overrideFile by remember { mutableStateOf(true) }
     var syncType by remember { mutableStateOf("aliyunpan") }
     var driveType by remember { mutableStateOf("resource") }
     var targetPath by remember { mutableStateOf("") }
@@ -449,13 +488,34 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
     var resultOk by remember { mutableStateOf<Boolean?>(null) }
     var resultMsg by remember { mutableStateOf("") }
 
+    // ---- 视频切片预览 ----
+    var cutUrl by remember { mutableStateOf<String?>(null) }
+    var cutLoading by remember { mutableStateOf(false) }
+    var cutError by remember { mutableStateOf<String?>(null) }
+    var cutDurationMs by remember { mutableStateOf(0L) }
+    var cutStartMs by remember { mutableStateOf(0L) }
+    var cutEndMs by remember { mutableStateOf(0L) }
+    var cutPosMs by remember { mutableStateOf(0L) }
+    var cutPlaying by remember { mutableStateOf(false) }
+    val cutPlayer = remember(tool) {
+        if (tool == "cut") ExoPlayer.Builder(context).build().apply { playWhenReady = false } else null
+    }
+    DisposableEffect(tool) {
+        onDispose { cutPlayer?.release() }
+    }
+
     LaunchedEffect(tool) {
         try {
             when (tool) {
                 "transcode" -> {
-                    val p = withContext(Dispatchers.IO) { Api.ffmpegPresets() }
-                    ffPresets = p
-                    ffPresetId = p.firstOrNull()?.optString("id")
+                    val (fp, dp, cfg) = withContext(Dispatchers.IO) {
+                        Triple(Api.ffmpegPresets(), Api.danmuPresets(), Api.getConfig())
+                    }
+                    ffPresets = fp
+                    ffPresetId = fp.firstOrNull()?.optString("id")
+                    danmuPresets = dp
+                    danmaPresetId = dp.firstOrNull()?.optString("id")
+                    homeCfg = cfg.optJSONObject("tool")?.optJSONObject("home")
                 }
                 "upload" -> {
                     val (u, p) = withContext(Dispatchers.IO) { Api.biliUsers() to Api.videoPresets() }
@@ -471,33 +531,115 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
         }
     }
 
+    // 切片：解析预览地址
+    LaunchedEffect(tool, picked.map { it.path }) {
+        if (tool != "cut") return@LaunchedEffect
+        val f = picked.firstOrNull()
+        cutPlaying = false
+        cutUrl = null
+        cutError = null
+        cutDurationMs = 0L
+        cutStartMs = 0L
+        cutEndMs = 0L
+        cutPosMs = 0L
+        if (f == null) {
+            cutPlayer?.stop()
+            cutPlayer?.clearMediaItems()
+            return@LaunchedEffect
+        }
+        cutLoading = true
+        val url = withContext(Dispatchers.IO) { runCatching { Api.applyVideoId(f.path) }.getOrNull() }
+        cutLoading = false
+        if (url.isNullOrEmpty()) {
+            cutError = "无法加载视频预览"
+        } else {
+            cutUrl = url
+            cutPlayer?.setMediaItem(MediaItem.fromUri(url))
+            cutPlayer?.prepare()
+        }
+    }
+
+    // 切片：轮询时长/进度；到选区尾部自动回到开头
+    LaunchedEffect(tool, cutUrl) {
+        if (tool != "cut" || cutUrl == null) return@LaunchedEffect
+        val p = cutPlayer ?: return@LaunchedEffect
+        while (true) {
+            delay(120)
+            val d = p.duration
+            if (d != C.TIME_UNSET && d > 0) {
+                if (cutDurationMs != d) cutDurationMs = d
+                if (cutEndMs <= 0L || cutEndMs > d) cutEndMs = d
+            }
+            if (cutPlaying) {
+                val pos = p.currentPosition
+                if (cutEndMs > cutStartMs && pos >= cutEndMs) {
+                    p.seekTo(cutStartMs)
+                    cutPosMs = cutStartMs
+                } else {
+                    cutPosMs = pos.coerceAtLeast(0L)
+                }
+            } else {
+                cutPosMs = p.currentPosition.coerceAtLeast(0L)
+            }
+        }
+    }
+    LaunchedEffect(cutPlaying, cutUrl) {
+        val p = cutPlayer ?: return@LaunchedEffect
+        if (cutUrl == null) return@LaunchedEffect
+        p.playWhenReady = cutPlaying
+        if (cutPlaying && (cutPosMs < cutStartMs || cutPosMs >= cutEndMs)) {
+            p.seekTo(cutStartMs)
+            cutPosMs = cutStartMs
+        }
+    }
+
     fun submit() {
         if (running) return
-        val first = picked.firstOrNull()
-        if (first == null) {
-            resultOk = false
-            resultMsg = "先选择文件"
-            return
-        }
-        if (tool == "merge" && picked.size < 2) {
-            resultOk = false
-            resultMsg = "合并至少需要两个文件"
-            return
-        }
-        if (tool == "cut" && ss.isBlank()) {
-            resultOk = false
-            resultMsg = "切片需要填写开始时间"
-            return
-        }
-        if (tool == "transcode" && ffPresetId == null) {
-            resultOk = false
-            resultMsg = "还没有视频预设，请先在网页端创建"
-            return
-        }
-        if (tool == "upload" && (uid == null || presetId == null)) {
-            resultOk = false
-            resultMsg = "需要选择投稿账号和预设"
-            return
+        try {
+            val first = picked.firstOrNull()
+            if (first == null) {
+                resultOk = false
+                resultMsg = "先选择文件"
+                return
+            }
+            if (tool == "merge" && picked.size < 2) {
+                resultOk = false
+                resultMsg = "合并至少需要两个文件"
+                return
+            }
+            if (tool == "cut") {
+                if (cutDurationMs <= 0L || cutUrl == null) {
+                    resultOk = false
+                    resultMsg = "视频还没加载好，稍等一下"
+                    return
+                }
+                if (cutEndMs <= cutStartMs) {
+                    resultOk = false
+                    resultMsg = "结束时间要大于开始时间"
+                    return
+                }
+            }
+            if (tool == "merge" && !mergeSaveOrigin && (mergeOutputDir.isBlank() || mergeOutputName.isBlank())) {
+                resultOk = false
+                resultMsg = "请填写输出目录和输出文件名"
+                return
+            }
+            if (tool == "transcode" && ffPresetId == null) {
+                resultOk = false
+                resultMsg = "还没有视频预设，请先在网页端创建"
+                return
+            }
+            if ((tool == "transcode" || tool == "flv") && saveType == "2" && savePath.isBlank()) {
+                resultOk = false
+                resultMsg = "请填写保存目录"
+                return
+            }
+            if (tool == "upload" && (uid == null || presetId == null)) {
+                resultOk = false
+                resultMsg = "需要选择投稿账号和预设"
+                return
+            }
+        } catch (_: Exception) {
         }
         running = true
         resultOk = null
@@ -507,18 +649,69 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                 val count = picked.size
                 withContext(Dispatchers.IO) {
                     when (tool) {
-                        "merge" -> Api.mergeVideos(picked.map { it.path }, keepFirstMeta)
+                        "merge" -> {
+                            val outPath = if (mergeSaveOrigin) null else {
+                                val dir = mergeOutputDir.trim().trimEnd('/')
+                                val name = mergeOutputName.trim()
+                                if (dir.isEmpty() || name.isEmpty()) throw ApiException("请填写输出目录和输出文件名")
+                                "$dir/$name"
+                            }
+                            if (mergeXml) {
+                                val map = findMatchingDanma(picked, xmlOnly = true)
+                                val missing = picked.filter { map[it.path] == null }
+                                if (missing.isNotEmpty()) throw ApiException("缺少弹幕文件：${missing.first().name}")
+                                val xmlOut = outPath?.let { it.substringBeforeLast('.', it) + ".xml" }
+                                Api.mergeXml(picked.map { it.path to map[it.path]!! }, mergeSaveOrigin, xmlOut, true)
+                            }
+                            Api.mergeVideos(picked.map { it.path }, keepFirstMeta, mergeSaveOrigin, outPath)
+                        }
                         "transcode" -> {
                             val cfg = ffPresets.firstOrNull { it.optString("id") == ffPresetId }
                                 ?.optJSONObject("config") ?: JSONObject()
+                            val danmaMap = findMatchingDanma(picked, xmlOnly = false)
+                            if (hotProgress && picked.any { danmaMap[it.path] == null }) {
+                                throw ApiException("开启高能进度条需要每个视频都有同名弹幕文件")
+                            }
+                            if (cfg.optString("encoder") == "copy" && picked.any { danmaMap[it.path] != null }) {
+                                throw ApiException("视频预设编码器为 copy，无法压制弹幕")
+                            }
+                            val danmaCfg = danmuPresets.firstOrNull { it.optString("id") == danmaPresetId }
+                                ?.optJSONObject("config") ?: JSONObject()
+                            val home = homeCfg ?: JSONObject()
+                            val hotOpts = JSONObject()
+                                .put("interval", home.optInt("hotProgressSample", 30))
+                                .put("height", home.optInt("hotProgressHeight", 60))
+                                .put("color", home.optString("hotProgressColor", "#f9f5f3"))
+                                .put("fillColor", home.optString("hotProgressFillColor", "#333333"))
+                            val path = savePath.trim().ifEmpty { null }
                             picked.forEach { f ->
-                                Api.transcodeVideo(f.path, baseName(f.path) + ".mp4", cfg, removeOrigin)
+                                val outName = baseName(f.path) + ".mp4"
+                                val danma = danmaMap[f.path]
+                                if (danma != null) {
+                                    Api.burnVideo(
+                                        f.path, danma, outName, cfg, danmaCfg,
+                                        hotProgress, hotOpts, overrideFile, removeOrigin,
+                                        saveType.toInt(), path,
+                                    )
+                                } else {
+                                    Api.transcodeVideo(
+                                        f.path, outName, cfg, removeOrigin, overrideFile,
+                                        saveType.toInt(), path,
+                                    )
+                                }
                             }
                         }
                         "flv" -> picked.forEach { f ->
-                            Api.flvRepairFile(f.path, baseName(f.path) + ".mp4", flvType)
+                            Api.flvRepairFile(
+                                f.path, baseName(f.path) + ".flv", flvType,
+                                saveType.toInt(), savePath.trim().ifEmpty { null },
+                            )
                         }
-                        "cut" -> Api.cutVideo(first.path, baseName(first.path) + "-cut.mp4", ss.trim(), to.trim())
+                        "cut" -> {
+                            val s = String.format(Locale.US, "%.3f", cutStartMs / 1000.0)
+                            val e = String.format(Locale.US, "%.3f", cutEndMs / 1000.0)
+                            Api.cutVideo(first.path, baseName(first.path) + "-cut.mp4", s, e)
+                        }
                         "sync" -> picked.forEach { f ->
                             Api.syncFile(
                                 f.path,
@@ -762,8 +955,9 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                         }
                     }
                     val outputHint: String? = when (tool) {
-                        "merge" -> "输出到首个视频所在文件夹，不删除原始文件"
-                        "transcode", "flv", "cut" -> "输出到源文件所在文件夹"
+                        "merge" -> if (mergeSaveOrigin) "输出到首个视频所在文件夹" else if (mergeOutputDir.isBlank()) "请设置输出目录和文件名" else "${mergeOutputDir.trimEnd('/')}/${mergeOutputName}"
+                        "transcode", "flv" -> if (saveType == "2") savePath.ifBlank { "请填写保存目录" } else "输出到源文件所在文件夹"
+                        "cut" -> "输出到源文件所在文件夹"
                         else -> null
                     }
                     if (outputHint != null) {
@@ -772,6 +966,8 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                             text = outputHint,
                             fontSize = 11.sp,
                             color = colors.onSurfaceVariantSummary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -782,9 +978,165 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                     .weight(1f)
                     .verticalScroll(rememberScrollState()),
             ) {
+                if (tool == "cut" && picked.isNotEmpty()) {
+                    Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(16f / 9f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color.Black),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (cutUrl != null && cutPlayer != null) {
+                                    AndroidView(
+                                        factory = { ctx ->
+                                            PlayerView(ctx).apply {
+                                                useController = false
+                                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                                player = cutPlayer
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxSize(),
+                                        onRelease = { it.player = null },
+                                    )
+                                    // 播放/暂停
+                                    Box(
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.45f))
+                                            .clickable {
+                                                cutPlaying = !cutPlaying
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Image(
+                                            painter = painterResource(
+                                                if (cutPlaying) TablerOutline.drawable.tabler_ic_player_pause_outline
+                                                else TablerOutline.drawable.tabler_ic_player_play_outline
+                                            ),
+                                            contentDescription = if (cutPlaying) "暂停" else "播放",
+                                            colorFilter = ColorFilter.tint(Color.White),
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .fillMaxWidth()
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))
+                                                )
+                                            )
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = formatHms(cutPosMs / 1000),
+                                            fontSize = 10.sp,
+                                            color = Color.White,
+                                        )
+                                        Spacer(Modifier.weight(1f))
+                                        Text(
+                                            text = formatHms(cutDurationMs / 1000),
+                                            fontSize = 10.sp,
+                                            color = Color.White.copy(alpha = 0.85f),
+                                        )
+                                    }
+                                } else if (cutLoading) {
+                                    Text(text = "正在加载预览…", fontSize = 12.sp, color = Color.White.copy(alpha = 0.75f))
+                                } else {
+                                    Text(
+                                        text = cutError ?: "暂无画面",
+                                        fontSize = 12.sp,
+                                        color = Color.White.copy(alpha = 0.75f),
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            CutRangeBar(
+                                durationMs = cutDurationMs,
+                                startMs = cutStartMs,
+                                endMs = cutEndMs,
+                                positionMs = cutPosMs,
+                                onStartChange = { ms ->
+                                    cutStartMs = ms.coerceIn(0L, (cutEndMs - 100L).coerceAtLeast(0L))
+                                    if (cutPosMs < cutStartMs) {
+                                        cutPosMs = cutStartMs
+                                        cutPlayer?.seekTo(cutPosMs)
+                                    }
+                                },
+                                onEndChange = { ms ->
+                                    cutEndMs = ms.coerceIn(cutStartMs + 100L, (cutDurationMs.coerceAtLeast(cutStartMs + 100L)))
+                                    if (cutPosMs > cutEndMs) {
+                                        cutPosMs = cutEndMs
+                                        cutPlayer?.seekTo(cutPosMs)
+                                    }
+                                },
+                                onPositionChange = { ms ->
+                                    cutPosMs = ms.coerceIn(cutStartMs, cutEndMs.coerceAtLeast(cutStartMs))
+                                    cutPlayer?.seekTo(cutPosMs)
+                                },
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "开始 ${formatHms(cutStartMs / 1000)}",
+                                    fontSize = 11.sp,
+                                    color = colors.onSurface,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = "时长 ${formatHms(((cutEndMs - cutStartMs).coerceAtLeast(0L)) / 1000)}",
+                                    fontSize = 11.sp,
+                                    color = colors.onSurfaceVariantSummary,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = "结束 ${formatHms(cutEndMs / 1000)}",
+                                    fontSize = 11.sp,
+                                    color = colors.onSurface,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
                 ToolSection(title = "设置") {
                     when (tool) {
                         "merge" -> {
+                            SwitchRow(
+                                label = "合并弹幕",
+                                desc = "需要每个视频都有同名 xml 弹幕文件",
+                                checked = mergeXml,
+                                onChange = { mergeXml = it },
+                            )
+                            RowDivider()
+                            SwitchRow(
+                                label = "保存到首个视频所在文件夹",
+                                desc = if (mergeSaveOrigin) "输出文件将自动命名" else "需填写输出目录和文件名",
+                                checked = mergeSaveOrigin,
+                                onChange = { mergeSaveOrigin = it },
+                            )
+                            if (!mergeSaveOrigin) {
+                                Spacer(Modifier.height(6.dp))
+                                CompactField(
+                                    value = mergeOutputDir,
+                                    onValueChange = { mergeOutputDir = it },
+                                    label = "输出目录（服务器路径）",
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                CompactField(
+                                    value = mergeOutputName,
+                                    onValueChange = { mergeOutputName = it },
+                                    label = "输出文件名（含 .mp4）",
+                                )
+                            }
+                            RowDivider()
                             SwitchRow(
                                 label = "保留首个视频元数据",
                                 desc = "输出沿用第一个文件的标题、时间等信息",
@@ -801,8 +1153,46 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                                 onSelect = { ffPresetId = it },
                             )
                             RowDivider()
+                            SelectField(
+                                label = "弹幕预设",
+                                options = danmuPresets.map { it.optString("id") to it.optString("name", it.optString("id")) },
+                                value = danmaPresetId,
+                                emptyHint = "没有预设",
+                                onSelect = { danmaPresetId = it },
+                            )
+                            RowDivider()
                             SwitchRow(
-                                label = "完成后移除源文件",
+                                label = "高能进度条",
+                                desc = "使用首页的数据；每个视频都需要同名弹幕文件",
+                                checked = hotProgress,
+                                onChange = { hotProgress = it },
+                            )
+                            RowDivider()
+                            Text(text = "保存位置", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = colors.onSurface)
+                            Spacer(Modifier.height(6.dp))
+                            ChoiceRow(
+                                options = listOf("1" to "源文件所在文件夹", "2" to "指定文件夹"),
+                                value = saveType,
+                                onSelect = { saveType = it },
+                            )
+                            if (saveType == "2") {
+                                Spacer(Modifier.height(8.dp))
+                                CompactField(
+                                    value = savePath,
+                                    onValueChange = { savePath = it },
+                                    label = "保存目录（服务器路径）",
+                                )
+                            }
+                            RowDivider()
+                            SwitchRow(
+                                label = "覆盖同名文件",
+                                desc = "关闭后遇到同名文件不会覆盖",
+                                checked = overrideFile,
+                                onChange = { overrideFile = it },
+                            )
+                            RowDivider()
+                            SwitchRow(
+                                label = "转换完成后移除源文件",
                                 desc = "任务成功后删除源视频，失败不会删",
                                 checked = removeOrigin,
                                 onChange = { removeOrigin = it },
@@ -815,11 +1205,30 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                                 value = flvType,
                                 onSelect = { flvType = it },
                             )
+                            RowDivider()
+                            Text(text = "保存位置", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = colors.onSurface)
+                            Spacer(Modifier.height(6.dp))
+                            ChoiceRow(
+                                options = listOf("1" to "源文件所在文件夹", "2" to "指定文件夹"),
+                                value = saveType,
+                                onSelect = { saveType = it },
+                            )
+                            if (saveType == "2") {
+                                Spacer(Modifier.height(8.dp))
+                                CompactField(
+                                    value = savePath,
+                                    onValueChange = { savePath = it },
+                                    label = "保存目录（服务器路径）",
+                                )
+                            }
                         }
                         "cut" -> {
-                            CompactField(value = ss, onValueChange = { ss = it }, label = "开始时间（00:00:10 或秒）")
-                            Spacer(Modifier.height(8.dp))
-                            CompactField(value = to, onValueChange = { to = it }, label = "结束时间（留空到结尾）")
+                            Text(
+                                text = "拖动进度条两端调整起止时间，点击视频画面播放/暂停；输出到源文件所在文件夹。",
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp,
+                                color = colors.onSurfaceVariantSummary,
+                            )
                         }
                         "sync" -> {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -900,6 +1309,213 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
         )
     }
 }
+
+/** 分段选择（保存位置等二选一） */
+@Composable
+private fun ChoiceRow(
+    options: List<Pair<String, String>>,
+    value: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.surfaceContainerHigh)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        options.forEach { (v, l) ->
+            val selected = v == value
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(if (selected) colors.surface else Color.Transparent)
+                    .clickable { onSelect(v) }
+                    .padding(vertical = 9.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = l,
+                    fontSize = 13.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (selected) colors.primary else colors.onSurfaceVariantSummary,
+                )
+            }
+        }
+    }
+}
+
+/** 切片选区条：拖动两端改起止时间，拖中间定位，白线为播放位置 */
+@Composable
+private fun CutRangeBar(
+    durationMs: Long,
+    startMs: Long,
+    endMs: Long,
+    positionMs: Long,
+    onStartChange: (Long) -> Unit,
+    onEndChange: (Long) -> Unit,
+    onPositionChange: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val accent = Color(0xFFFF9F0A)
+    val duration = durationMs.coerceAtLeast(1L)
+    val startF = (startMs.toFloat() / duration).coerceIn(0f, 1f)
+    val endF = (endMs.toFloat() / duration).coerceIn(0f, 1f)
+    val posF = (positionMs.toFloat() / duration).coerceIn(0f, 1f)
+    val startNow by rememberUpdatedState(startMs)
+    val endNow by rememberUpdatedState(endMs)
+    val durationNow by rememberUpdatedState(duration)
+    val onStartNow by rememberUpdatedState(onStartChange)
+    val onEndNow by rememberUpdatedState(onEndChange)
+    val onPosNow by rememberUpdatedState(onPositionChange)
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .pointerInput(durationMs) {
+                val insetPx = 6.dp.toPx()
+                val contentW = (size.width - insetPx * 2f).coerceAtLeast(1f)
+                var active = 0
+                var baseStart = 0L
+                var baseEnd = 0L
+                var dragPx = 0f
+                detectDragGestures(
+                    onDragStart = { pos ->
+                        val localX = pos.x - insetPx
+                        val dur = durationNow.coerceAtLeast(1L)
+                        val sx = startNow.toFloat() / dur * contentW
+                        val ex = endNow.toFloat() / dur * contentW
+                        val ds = abs(localX - sx)
+                        val de = abs(localX - ex)
+                        val threshold = 30.dp.toPx()
+                        active = when {
+                            ds <= threshold && ds <= de -> 1
+                            de <= threshold -> 2
+                            localX > sx && localX < ex -> 3
+                            else -> 0
+                        }
+                        baseStart = startNow
+                        baseEnd = endNow
+                        dragPx = 0f
+                        if (active == 3) {
+                            onPosNow(((localX / contentW).coerceIn(0f, 1f) * dur).toLong())
+                        }
+                    },
+                    onDrag = { change, drag ->
+                        if (active != 0) {
+                            change.consume()
+                            val localX = change.position.x - insetPx
+                            val dur = durationNow.coerceAtLeast(1L)
+                            when (active) {
+                                1, 2 -> {
+                                    dragPx += drag.x
+                                    val delta = (dragPx / contentW * dur).toLong()
+                                    if (active == 1) {
+                                        onStartNow((baseStart + delta).coerceIn(0L, (baseEnd - 100L).coerceAtLeast(0L)))
+                                    } else {
+                                        onEndNow((baseEnd + delta).coerceIn(baseStart + 100L, dur))
+                                    }
+                                }
+                                3 -> onPosNow(((localX / contentW).coerceIn(0f, 1f) * dur).toLong())
+                            }
+                        }
+                    },
+                    onDragEnd = { active = 0 },
+                    onDragCancel = { active = 0 },
+                )
+            },
+    ) {
+        val gutter = 6.dp
+        val handleW = 8.dp
+        val insetPx = with(LocalDensity.current) { gutter.toPx() }
+        val contentW = (constraints.maxWidth.toFloat() - insetPx * 2f).coerceAtLeast(1f)
+        val handlePx = with(LocalDensity.current) { handleW.toPx() }
+
+        Box(modifier = Modifier.fillMaxSize().padding(horizontal = gutter)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MiuixTheme.colorScheme.surfaceContainerHigh),
+            )
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(14.dp)),
+            ) {
+                val sx = size.width * startF
+                val ex = size.width * endF
+                val dim = Color.Black.copy(alpha = 0.32f)
+                if (sx > 0f) drawRect(dim, topLeft = Offset(0f, 0f), size = Size(sx, size.height))
+                if (ex < size.width) drawRect(dim, topLeft = Offset(ex, 0f), size = Size(size.width - ex, size.height))
+                if (ex > sx) {
+                    val stroke = 2.dp.toPx()
+                    drawRoundRect(
+                        color = accent,
+                        topLeft = Offset(sx + stroke / 2f, stroke / 2f),
+                        size = Size((ex - sx - stroke).coerceAtLeast(0f), (size.height - stroke).coerceAtLeast(0f)),
+                        cornerRadius = CornerRadius(13.dp.toPx(), 13.dp.toPx()),
+                        style = Stroke(width = stroke),
+                    )
+                }
+                val px = size.width * posF
+                drawLine(Color.Black.copy(alpha = 0.3f), Offset(px, 0f), Offset(px, size.height), 4.dp.toPx())
+                drawLine(Color.White, Offset(px, 0f), Offset(px, size.height), 2.dp.toPx())
+                drawCircle(Color.White, 4.dp.toPx(), Offset(px, 7.dp.toPx()))
+                drawCircle(accent, 1.8.dp.toPx(), Offset(px, 7.dp.toPx()))
+            }
+        }
+        // 两端手柄
+        Box(
+            modifier = Modifier
+                .width(handleW)
+                .height(40.dp)
+                .align(Alignment.CenterStart)
+                .offset { IntOffset((insetPx + contentW * startF - handlePx / 2f).roundToInt(), 0) }
+                .clip(RoundedCornerShape(4.dp))
+                .background(accent),
+        )
+        Box(
+            modifier = Modifier
+                .width(handleW)
+                .height(40.dp)
+                .align(Alignment.CenterStart)
+                .offset { IntOffset((insetPx + contentW * endF - handlePx / 2f).roundToInt(), 0) }
+                .clip(RoundedCornerShape(4.dp))
+                .background(accent),
+        )
+    }
+}
+
+/** 找与视频同名的弹幕文件（同目录） */
+private suspend fun findMatchingDanma(videos: List<ServerFile>, xmlOnly: Boolean): Map<String, String> =
+    withContext(Dispatchers.IO) {
+        val dirs = HashMap<String, List<ServerFile>>()
+        val out = HashMap<String, String>()
+        for (v in videos) {
+            val dir = v.path.substringBeforeLast('/', "")
+            val list = dirs.getOrPut(dir) {
+                runCatching { Api.listFiles(dir).files }.getOrDefault(emptyList())
+            }
+            val base = baseName(v.name)
+            val found = list.firstOrNull { f ->
+                if (f.isDirectory || f.isVideo || baseName(f.name) != base) {
+                    false
+                } else if (xmlOnly) {
+                    f.name.endsWith(".xml", ignoreCase = true)
+                } else {
+                    f.name.endsWith(".xml", ignoreCase = true) || f.name.endsWith(".ass", ignoreCase = true)
+                }
+            }
+            if (found != null) out[v.path] = found.path
+        }
+        out
+    }
 
 @Composable
 private fun FilePickerDialog(

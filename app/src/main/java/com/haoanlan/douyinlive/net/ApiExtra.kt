@@ -188,43 +188,108 @@ private fun Api.postTask(path: String, body: JSONObject): String {
     return o.optString("taskId", "")
 }
 
-fun Api.mergeVideos(inputVideos: List<String>, keepFirstVideoMeta: Boolean = true): String =
-    postTask(
+fun Api.mergeVideos(
+    inputVideos: List<String>,
+    keepFirstVideoMeta: Boolean = true,
+    saveOriginPath: Boolean = true,
+    output: String? = null,
+): String {
+    val opts = JSONObject()
+        .put("saveOriginPath", saveOriginPath)
+        .put("keepFirstVideoMeta", keepFirstVideoMeta)
+    if (!output.isNullOrBlank()) opts.put("output", output)
+    return postTask(
         "/task/mergeVideo",
         JSONObject()
             .put("inputVideos", JSONArray(inputVideos))
-            .put(
-                "options",
-                JSONObject()
-                    .put("saveOriginPath", true)
-                    .put("keepFirstVideoMeta", keepFirstVideoMeta)
-            )
+            .put("options", opts)
     )
+}
 
-fun Api.transcodeVideo(input: String, outputName: String, ffmpegOptions: JSONObject, removeOrigin: Boolean = false): String =
-    postTask(
+fun Api.mergeXml(inputFiles: List<Pair<String, String>>, saveOriginPath: Boolean, output: String?, saveMeta: Boolean = true) {
+    val arr = JSONArray()
+    inputFiles.forEach { (video, danma) ->
+        arr.put(JSONObject().put("videoPath", video).put("danmakuPath", danma))
+    }
+    val opts = JSONObject().put("saveOriginPath", saveOriginPath).put("saveMeta", saveMeta)
+    if (!output.isNullOrBlank()) opts.put("output", output)
+    request("POST", "/danma/mergeXml", body = JSONObject().put("inputFiles", arr).put("options", opts))
+}
+
+fun Api.transcodeVideo(
+    input: String,
+    outputName: String,
+    ffmpegOptions: JSONObject,
+    removeOrigin: Boolean = false,
+    override: Boolean = true,
+    saveType: Int = 1,
+    savePath: String? = null,
+): String {
+    val opts = JSONObject()
+        .put("saveType", saveType)
+        .put("override", override)
+        .put("removeOrigin", removeOrigin)
+    if (!savePath.isNullOrBlank()) opts.put("savePath", savePath)
+    return postTask(
         "/task/transcode",
         JSONObject()
             .put("input", input)
             .put("outputName", outputName)
             .put("ffmpegOptions", ffmpegOptions)
-            .put(
-                "options",
-                JSONObject()
-                    .put("saveType", 1)
-                    .put("override", true)
-                    .put("removeOrigin", removeOrigin)
-            )
+            .put("options", opts)
     )
+}
 
-fun Api.flvRepairFile(input: String, output: String, type: String = "bililive"): String =
-    postTask(
+fun Api.burnVideo(
+    videoPath: String,
+    subtitlePath: String,
+    outputName: String,
+    ffmpegOptions: JSONObject,
+    danmaOptions: JSONObject,
+    hasHotProgress: Boolean,
+    hotProgressOptions: JSONObject,
+    override: Boolean,
+    removeOrigin: Boolean,
+    saveType: Int,
+    savePath: String?,
+): String {
+    val opts = JSONObject()
+        .put("danmaOptions", danmaOptions)
+        .put("ffmpegOptions", ffmpegOptions)
+        .put("hotProgressOptions", hotProgressOptions)
+        .put("hasHotProgress", hasHotProgress)
+        .put("override", override)
+        .put("removeOrigin", removeOrigin)
+        .put("saveType", saveType)
+    if (!savePath.isNullOrBlank()) opts.put("savePath", savePath)
+    return postTask(
+        "/task/burn",
+        JSONObject()
+            .put("files", JSONObject().put("videoFilePath", videoPath).put("subtitleFilePath", subtitlePath))
+            .put("output", outputName)
+            .put("options", opts)
+    )
+}
+
+fun Api.flvRepairFile(
+    input: String,
+    output: String,
+    type: String = "bililive",
+    saveRadio: Int = 1,
+    savePath: String? = null,
+): String {
+    val opts = JSONObject().put("type", type).put("saveRadio", saveRadio)
+    if (!savePath.isNullOrBlank()) opts.put("savePath", savePath)
+    return postTask(
         "/task/flvRepair",
         JSONObject()
             .put("input", input)
             .put("output", output)
-            .put("options", JSONObject().put("type", type).put("saveRadio", 1))
+            .put("options", opts)
     )
+}
+
+fun Api.danmuPresets(): List<JSONObject> = objList("/preset/danmu")
 
 fun Api.cutVideo(input: String, output: String, ss: String, to: String): String {
     val ff = JSONObject().put("ss", ss)
