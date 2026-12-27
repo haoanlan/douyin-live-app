@@ -511,16 +511,6 @@ private fun RoomsContent(
                 })
             }
         }
-        if (controller.actionError != null) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Text(
-                    text = controller.actionError ?: "",
-                    fontSize = 12.sp,
-                    color = colors.error,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
-            }
-        }
         gridItems(shownRooms, key = { it.id }) { room ->
             RoomCard(
                 item = room,

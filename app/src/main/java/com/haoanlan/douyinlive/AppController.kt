@@ -393,11 +393,17 @@ class AppController(private val app: Application) {
         }
     }
 
-    /** 检测所有已保存服务器的在线状态 */
-    suspend fun pingServers() {
+    private var lastPingAt = 0L
+
+    /** 检测所有已保存服务器的在线状态（默认 60 秒内不重复检测，避免每次进页面都闪一下） */
+    suspend fun pingServers(force: Boolean = false) {
         if (serverChecking) return
+        val now = System.currentTimeMillis()
+        if (!force && serverStatus.isNotEmpty() && now - lastPingAt < 60_000L) return
         serverChecking = true
-        serverStatus = servers.associate { it.id to null }
+        // 保留上一次结果，只把新增/未知的置为检测中
+        val prev = serverStatus
+        serverStatus = servers.associate { it.id to prev[it.id] }
         try {
             val result = withContext(Dispatchers.IO) {
                 servers.map { p ->
@@ -407,6 +413,7 @@ class AppController(private val app: Application) {
             serverStatus = result
         } finally {
             serverChecking = false
+            lastPingAt = System.currentTimeMillis()
         }
     }
 

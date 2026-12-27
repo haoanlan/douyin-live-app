@@ -44,7 +44,6 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button as MiuixButton
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
@@ -69,9 +68,11 @@ fun MineContent(
     var switching by remember { mutableStateOf<String?>(null) }
     var toast by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(controller.servers.size, controller.activeServerId) {
         controller.pingServers()
-        controller.loadGlobalConfig()
+        if (controller.globalConfig == null && !controller.globalConfigLoading) {
+            controller.loadGlobalConfig()
+        }
     }
 
     LazyColumn(
@@ -82,43 +83,34 @@ fun MineContent(
     ) {
         // ---------------- 服务器 ----------------
         item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "服务器",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.onSurfaceVariantSummary,
-                    modifier = Modifier.weight(1f),
-                )
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(9.dp))
-                        .clickable(enabled = !controller.serverChecking) {
-                            scope.launch { controller.pingServers() }
-                        }
-                        .padding(horizontal = 6.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Image(
-                        painter = painterResource(TablerOutline.drawable.tabler_ic_refresh_outline),
-                        contentDescription = null,
-                        colorFilter = ColorFilter.tint(colors.primary),
-                        modifier = Modifier.size(13.dp),
-                    )
-                    Spacer(Modifier.width(3.dp))
-                    Text(
-                        text = if (controller.serverChecking) "检测中" else "检测状态",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = colors.primary,
-                    )
-                }
-            }
+            SectionHeader(
+                title = "服务器",
+                trailing = {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .clickable(enabled = !controller.serverChecking) {
+                                scope.launch { controller.pingServers(force = true) }
+                            }
+                            .padding(horizontal = 2.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Image(
+                            painter = painterResource(TablerOutline.drawable.tabler_ic_refresh_outline),
+                            contentDescription = null,
+                            colorFilter = ColorFilter.tint(colors.primary),
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text(
+                            text = if (controller.serverChecking) "检测中" else "检测状态",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.primary,
+                        )
+                    }
+                },
+            )
         }
         item {
             Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
@@ -201,7 +193,7 @@ fun MineContent(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         text = p.url.substringAfter("://", p.url),
-                                        fontSize = 11.sp,
+                                        fontSize = 12.sp,
                                         color = colors.onSurfaceVariantSummary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -215,7 +207,7 @@ fun MineContent(
                                             status == false -> "离线"
                                             else -> "检测中…"
                                         },
-                                        fontSize = 11.sp,
+                                        fontSize = 12.sp,
                                         color = when (status) {
                                             true -> OnlineGreen
                                             false -> colors.error
@@ -267,7 +259,7 @@ fun MineContent(
         }
 
         // ---------------- 存储空间 ----------------
-        item { SmallTitle(text = "存储空间") }
+        item { SectionHeader(title = "存储空间") }
         item {
             val disk = controller.diskSpace
             Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
@@ -275,7 +267,8 @@ fun MineContent(
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
                             text = disk?.let { String.format(Locale.US, "可用 %.1f GB", it.freeGb) } ?: "读取中…",
-                            style = MiuixTheme.textStyles.title4,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
                             color = if (disk != null && disk.freeGb < 15.0) colors.error else colors.onSurface,
                             modifier = Modifier.weight(1f),
                         )
@@ -316,10 +309,10 @@ fun MineContent(
         }
 
         // ---------------- 录播工具设置 ----------------
-        item { SmallTitle(text = "录播工具") }
+        item { SectionHeader(title = "录播工具") }
         item {
             Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
                     val cfg = controller.globalConfig
                     when {
                         controller.globalConfigLoading && cfg == null -> Text(
@@ -402,9 +395,9 @@ fun MineContent(
         }
 
         // ---------------- 外观 ----------------
-        item { SmallTitle(text = "外观") }
+        item { SectionHeader(title = "外观") }
         item {
-            Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
+            Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -418,13 +411,14 @@ fun MineContent(
         }
 
         // ---------------- 关于 ----------------
-        item { SmallTitle(text = "关于") }
+        item { SectionHeader(title = "关于") }
         item {
             Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
                 Column {
                     Text(
                         text = "抖音录播",
-                        style = MiuixTheme.textStyles.title4,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
                         color = colors.onSurface,
                     )
                     Spacer(Modifier.height(4.dp))
@@ -445,7 +439,7 @@ fun MineContent(
             onDismiss = { adding = false },
             onConnected = {
                 adding = false
-                scope.launch { controller.pingServers() }
+                scope.launch { controller.pingServers(force = true) }
             },
         )
     }
@@ -470,7 +464,7 @@ fun MineContent(
             onConfirm = {
                 controller.removeServer(p.id)
                 deleting = null
-                scope.launch { controller.pingServers() }
+                scope.launch { controller.pingServers(force = true) }
             },
         )
     }
@@ -496,6 +490,26 @@ fun MineContent(
                 ) { Text(text = "知道了", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
             }
         }
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String, trailing: (@Composable () -> Unit)? = null) {
+    val colors = MiuixTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.onSurfaceVariantSummary,
+            modifier = Modifier.weight(1f),
+        )
+        trailing?.invoke()
     }
 }
 
