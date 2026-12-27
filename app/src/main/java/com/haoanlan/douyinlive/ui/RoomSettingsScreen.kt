@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -36,9 +37,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -55,7 +58,6 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
@@ -66,20 +68,21 @@ import top.yukonga.miuix.kmp.window.WindowDialog
 
 private val RECORDER_TYPES = listOf(
     "auto" to "自动",
-    "ffmpeg" to "ffmpeg",
-    "mesio" to "mesio",
-    "bililive" to "录播姬",
+    "ffmpeg" to "ffmpeg 优先",
+    "mesio" to "mesio 优先",
+    "bililive" to "录播姬引擎优先",
 )
 private val VIDEO_FORMATS = listOf(
     "auto" to "自动", "ts" to "TS", "mkv" to "MKV", "flv" to "FLV", "mp4" to "MP4",
 )
 private val QUALITIES = listOf(
-    "origin" to "原画", "real_origin" to "真原画", "uhd" to "蓝光", "hd" to "超清",
-    "sd" to "高清", "ld" to "标清", "ao" to "音频流",
+    "origin" to "原画", "uhd" to "蓝光", "hd" to "超清",
+    "sd" to "高清", "ld" to "标清", "ao" to "音频流", "real_origin" to "真原画",
+    "highest" to "最高",
 )
 private val STREAM_FORMATS = listOf(
-    "auto" to "自动", "flv" to "flv", "hls" to "hls",
-    "flv_only" to "仅 flv", "hls_only" to "仅 hls",
+    "auto" to "自动", "flv" to "优先 flv", "hls" to "优先 hls",
+    "flv_only" to "强制 flv", "hls_only" to "强制 hls",
 )
 
 private fun labelOf(options: List<Pair<String, String>>, value: String): String =
@@ -147,12 +150,28 @@ fun RoomSettingsScreen(
         onlyAudio = c.optBoolean("onlyAudio", false)
         notify = c.optBoolean("liveStartNotification", true)
         sendToWebhook = c.optBoolean("sendToWebhook", false)
-        recorderType = c.optString("recorderType", "auto").ifEmpty { "auto" }
-        videoFormat = c.optString("videoFormat", "auto").ifEmpty { "auto" }
-        segment = c.optString("segment", "30").ifEmpty { "30" }
-        convert2Mp4 = c.optBoolean("convert2Mp4", false)
-        quality = c.optString("quality", "origin").ifEmpty { "origin" }
-        formatName = c.optString("formatName", "auto").ifEmpty { "auto" }
+        // 与网页一致：不在 noGlobalFollowFields 里的字段生效值来自全局配置
+        val ngArr = c.optJSONArray("noGlobalFollowFields")
+        val follow = HashSet<String>()
+        if (ngArr != null) for (i in 0 until ngArr.length()) follow.add(ngArr.optString(i))
+        fun effective(field: String, def: String): String {
+            if (field in follow) return c.optString(field, def).ifEmpty { def }
+            val g = controller.settingsGlobal
+            if (g == null) return c.optString(field, def).ifEmpty { def }
+            if (field == "quality" || field == "formatName") {
+                val v = g.optJSONObject(providerKeyOf(room?.providerId ?: ""))?.optString(field, "").orEmpty()
+                if (v.isNotEmpty()) return v
+            }
+            val v = g.optString(field, "")
+            return v.ifEmpty { c.optString(field, def).ifEmpty { def } }
+        }
+        recorderType = effective("recorderType", "ffmpeg")
+        videoFormat = effective("videoFormat", "auto")
+        segment = effective("segment", "30")
+        quality = effective("quality", "origin")
+        formatName = effective("formatName", "auto")
+        convert2Mp4 = if ("convert2Mp4" in follow) c.optBoolean("convert2Mp4", false)
+        else controller.settingsGlobal?.optBoolean("convert2Mp4", false) ?: c.optBoolean("convert2Mp4", false)
         val ht = c.optJSONArray("handleTime")
         if (ht != null && ht.length() >= 2) {
             val a = if (ht.isNull(0)) "" else ht.optString(0, "")
@@ -172,6 +191,29 @@ fun RoomSettingsScreen(
             val ok = controller.patchSettingsConfig(roomId, JSONObject().put(field, value))
             pending = false
             if (ok) onOk() else revert()
+        }
+    }
+
+    /** 修改「跟随全局」字段时同时写入 noGlobalFollowFields，否则后端仍读全局值，改了不生效 */
+    fun patchGlobal(field: String, value: Any?, revert: () -> Unit) {
+        if (pending) return
+        val ngArr = controller.settingsConfig?.optJSONArray("noGlobalFollowFields")
+        val set = LinkedHashSet<String>()
+        if (ngArr != null) {
+            for (i in 0 until ngArr.length()) {
+                val k = ngArr.optString(i, "")
+                if (k.isNotEmpty()) set.add(k)
+            }
+        }
+        set.add(field)
+        pending = true
+        scope.launch {
+            val body = JSONObject()
+                .put(field, value)
+                .put("noGlobalFollowFields", JSONArray(set.toList()))
+            val ok = controller.patchSettingsConfig(roomId, body)
+            pending = false
+            if (!ok) revert()
         }
     }
 
@@ -279,32 +321,36 @@ fun RoomSettingsScreen(
                                 }
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = room?.ownerName ?: "直播间",
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = colors.onSurface,
-                                        maxLines = 1,
-                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = room?.ownerName ?: "直播间",
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = colors.onSurface,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        val st = room?.statusLabel ?: ""
+                                        if (st.isNotEmpty()) {
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                text = st,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = colors.primary,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(9.dp))
+                                                    .background(colors.primary.copy(alpha = 0.12f))
+                                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                                            )
+                                        }
+                                    }
                                     Spacer(Modifier.height(3.dp))
                                     Text(
                                         text = "房间号 ${room?.channelId ?: roomId.take(8)}",
                                         fontSize = 12.sp,
                                         color = colors.onSurfaceVariantSummary,
-                                    )
-                                }
-                                val st = room?.statusLabel ?: ""
-                                if (st.isNotEmpty()) {
-                                    Text(
-                                        text = st,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = colors.primary,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(9.dp))
-                                            .background(colors.primary.copy(alpha = 0.12f))
-                                            .padding(horizontal = 9.dp, vertical = 4.dp),
                                     )
                                 }
                             }
@@ -313,11 +359,10 @@ fun RoomSettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                TextField(
+                                CompactInput(
                                     value = remarks,
                                     onValueChange = { remarks = it },
-                                    label = "备注",
-                                    singleLine = true,
+                                    placeholder = "备注",
                                     modifier = Modifier.weight(1f),
                                 )
                                 MiuixButton(
@@ -328,11 +373,11 @@ fun RoomSettingsScreen(
                                         patch("remarks", target, { remarks = prev }, { remarksSaved = target })
                                     },
                                     enabled = !pending,
-                                    modifier = Modifier.height(40.dp),
+                                    modifier = Modifier.height(46.dp),
                                     colors = ButtonDefaults.buttonColorsPrimary(),
-                                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                                 ) {
-                                    Text(text = "保存", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(text = "保存", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -380,18 +425,16 @@ fun RoomSettingsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    TextField(
+                                    CompactInput(
                                         value = timeStart,
                                         onValueChange = { timeStart = it },
-                                        label = "开始 HH:mm",
-                                        singleLine = true,
+                                        placeholder = "开始 HH:mm",
                                         modifier = Modifier.weight(1f),
                                     )
-                                    TextField(
+                                    CompactInput(
                                         value = timeEnd,
                                         onValueChange = { timeEnd = it },
-                                        label = "结束 HH:mm",
-                                        singleLine = true,
+                                        placeholder = "结束 HH:mm",
                                         modifier = Modifier.weight(1f),
                                     )
                                     MiuixButton(
@@ -403,11 +446,11 @@ fun RoomSettingsScreen(
                                             }
                                         },
                                         enabled = !pending,
-                                        modifier = Modifier.height(40.dp),
+                                        modifier = Modifier.height(46.dp),
                                         colors = ButtonDefaults.buttonColorsPrimary(),
-                                        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                                     ) {
-                                        Text(text = "应用", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(text = "应用", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             }
@@ -459,7 +502,7 @@ fun RoomSettingsScreen(
                                 checked = convert2Mp4,
                                 onToggle = { next ->
                                     convert2Mp4 = next
-                                    patch("convert2Mp4", next, { convert2Mp4 = !next })
+                                    patchGlobal("convert2Mp4", next, { convert2Mp4 = !next })
                                 },
                             )
                         }
@@ -567,27 +610,27 @@ fun RoomSettingsScreen(
                                 "recorderType" -> {
                                     val prev = recorderType
                                     recorderType = value
-                                    patch(key, value, { recorderType = prev })
+                                    patchGlobal(key, value, { recorderType = prev })
                                 }
                                 "videoFormat" -> {
                                     val prev = videoFormat
                                     videoFormat = value
-                                    patch(key, value, { videoFormat = prev })
+                                    patchGlobal(key, value, { videoFormat = prev })
                                 }
                                 "quality" -> {
                                     val prev = quality
                                     quality = value
-                                    patch(key, value, { quality = prev })
+                                    patchGlobal(key, value, { quality = prev })
                                 }
                                 "formatName" -> {
                                     val prev = formatName
                                     formatName = value
-                                    patch(key, value, { formatName = prev })
+                                    patchGlobal(key, value, { formatName = prev })
                                 }
                                 "segment" -> {
                                     val prev = segment
                                     segment = value
-                                    patch(key, value, { segment = prev })
+                                    patchGlobal(key, value, { segment = prev })
                                 }
                             }
                         }
@@ -744,6 +787,57 @@ private fun SelectRow(label: String, value: String, onClick: () -> Unit) {
             contentDescription = null,
             colorFilter = ColorFilter.tint(colors.onSurfaceVariantSummary),
             modifier = Modifier.size(14.dp),
+        )
+    }
+}
+
+
+private fun providerKeyOf(providerId: String): String = when {
+    providerId.contains("douyin", true) -> "douyin"
+    providerId.contains("bili", true) -> "bilibili"
+    providerId.contains("douyu", true) -> "douyu"
+    providerId.contains("huy", true) -> "huya"
+    providerId.contains("tiktok", true) -> "tiktok"
+    providerId.contains("xhs", true) -> "xhs"
+    else -> ""
+}
+
+/** 扁平紧凑输入框（高度和按钮一致） */
+@Composable
+private fun CompactInput(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    Box(
+        modifier = modifier
+            .height(46.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.surfaceContainerHigh)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = TextStyle(fontSize = 14.sp, color = colors.onSurface),
+            cursorBrush = SolidColor(colors.primary),
+            modifier = Modifier.fillMaxWidth(),
+            decorationBox = { inner ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) {
+                        Text(
+                            text = placeholder,
+                            fontSize = 14.sp,
+                            color = colors.onSurfaceVariantSummary,
+                        )
+                    }
+                    inner()
+                }
+            },
         )
     }
 }

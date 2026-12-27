@@ -148,6 +148,9 @@ class AppController(private val app: Application) {
     var settingsError by mutableStateOf<String?>(null)
     var settingsSaved by mutableStateOf(false)
         private set
+    /** 全局 recorder 配置（/config 的 recorder 段），用于计算「跟随全局」字段的实际生效值 */
+    var settingsGlobal by mutableStateOf<JSONObject?>(null)
+        private set
 
     suspend fun loadSettingsConfig(id: String) {
         settingsLoading = true
@@ -155,6 +158,9 @@ class AppController(private val app: Application) {
         settingsSaved = false
         settingsConfig = null
         try {
+            settingsGlobal = withContext(Dispatchers.IO) {
+                runCatching { Api.getConfig().optJSONObject("recorder") }.getOrNull()
+            }
             settingsConfig = withContext(Dispatchers.IO) {
                 JSONObject(Api.getRecorderConfig(id).toString())
             }

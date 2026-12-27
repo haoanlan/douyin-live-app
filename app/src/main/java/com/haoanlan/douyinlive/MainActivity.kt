@@ -10,9 +10,27 @@ import androidx.compose.runtime.mutableStateOf
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        installCrashLogger()
         enableEdgeToEdge()
         setContent {
             AppRoot()
+        }
+    }
+
+    /** 未捕获异常写到应用外部目录 crash.log，方便定位闪退 */
+    private fun installCrashLogger() {
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            try {
+                val dir = getExternalFilesDir(null) ?: filesDir
+                val sw = java.io.StringWriter()
+                throwable.printStackTrace(java.io.PrintWriter(sw))
+                val ts = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
+                    .format(java.util.Date())
+                java.io.File(dir, "crash.log").appendText("\n===== $ts =====\n$sw\n")
+            } catch (_: Throwable) {
+            }
+            prev?.uncaughtException(thread, throwable)
         }
     }
 
