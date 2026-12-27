@@ -2,6 +2,7 @@ package com.haoanlan.douyinlive.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haoanlan.douyinlive.AppController
 import com.haoanlan.douyinlive.data.QueueTaskItem
+import com.composables.icons.tabler.outline.R as TablerOutline
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button as MiuixButton
@@ -110,7 +112,7 @@ fun QueueContent(
                         minHeight = 32.dp,
                         insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     ) {
-                        Text(text = "清空已完成", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text(text = "清空记录", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -137,17 +139,30 @@ fun QueueContent(
         }
         if (shown.isEmpty()) {
             item {
-                Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(18.dp)) {
-                    Text(
-                        text = when {
-                            !controller.tasksLoaded -> "正在加载…"
-                            tab == 0 -> "队列是空的"
-                            tab == 1 -> "没有进行中的任务"
-                            tab == 2 -> "没有暂停中的任务"
-                            else -> "没有出错的任务"
-                        },
-                        fontSize = 14.sp,
-                        color = colors.onSurfaceVariantSummary,
+                when {
+                    !controller.tasksLoaded -> EmptyState(
+                        iconRes = TablerOutline.drawable.tabler_ic_list_check_outline,
+                        title = "正在加载任务…",
+                    )
+                    tab == 0 -> EmptyState(
+                        iconRes = TablerOutline.drawable.tabler_ic_list_check_outline,
+                        title = "队列是空的",
+                        subtitle = "有压制、弹幕、上传任务时会出现在这里",
+                    )
+                    tab == 1 -> EmptyState(
+                        iconRes = TablerOutline.drawable.tabler_ic_list_check_outline,
+                        title = "没有进行中的任务",
+                        subtitle = "当前没有在排队或运行的任务",
+                    )
+                    tab == 2 -> EmptyState(
+                        iconRes = TablerOutline.drawable.tabler_ic_list_check_outline,
+                        title = "没有暂停中的任务",
+                        subtitle = "暂停的任务会留在这里，随时可以继续",
+                    )
+                    else -> EmptyState(
+                        iconRes = TablerOutline.drawable.tabler_ic_circle_check_outline,
+                        title = "没有出错的任务",
+                        subtitle = "一切顺利，没有需要重试的任务",
                     )
                 }
             }
@@ -185,8 +200,8 @@ fun QueueContent(
 
     WindowDialog(
         show = confirmClear,
-        title = "清空已完成",
-        summary = "移除所有已完成和失败的任务记录，不影响已生成的文件。",
+        title = "清空记录",
+        summary = "移除所有已结束（完成 / 失败）的任务记录，不影响已生成的文件，也不会影响进行中的任务。",
         onDismissRequest = { confirmClear = false },
         onDismissFinished = { confirmClear = false },
     ) {
@@ -250,14 +265,11 @@ fun ProcessContent(
         }
         if (shown.isEmpty()) {
             item {
-                Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(18.dp)) {
-                    Text(
-                        text = if (!controller.tasksLoaded) "正在加载…" else "目前没有视频处理任务\n压制、转码、上传类任务都在这里",
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp,
-                        color = colors.onSurfaceVariantSummary,
-                    )
-                }
+                EmptyState(
+                    iconRes = TablerOutline.drawable.tabler_ic_inbox_outline,
+                    title = if (!controller.tasksLoaded) "正在加载任务…" else "没有视频处理任务",
+                    subtitle = "压制、转码、上传类任务都会出现在这里",
+                )
             }
         }
     }
@@ -296,8 +308,15 @@ fun ProcessContent(
 private fun QueueTab(label: String, count: Int, selected: Boolean, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     Column(
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = Modifier
+            .height(32.dp)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -316,7 +335,7 @@ private fun QueueTab(label: String, count: Int, selected: Boolean, onClick: () -
                 )
             }
         }
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(3.dp))
         Box(
             modifier = Modifier
                 .width(18.dp)

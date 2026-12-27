@@ -306,14 +306,6 @@ fun HomeScreen(
                     }
                 }
             }
-            // 下拉刷新指示器（自己画，避免库自带指示器被拉长/英文）
-            if (currentTab == 0 && (pullProgress > 0.01f || controller.refreshing)) {
-                PullIndicator(
-                    progress = pullProgress,
-                    refreshing = controller.refreshing,
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
-            }
             }
         }
     }
@@ -352,6 +344,8 @@ private fun RoomsContent(
     val diskLow = disk != null && disk.freeGb < 15.0
 
     val ptrState = rememberPullToRefreshState()
+    val topInset = contentPadding.calculateTopPadding()
+    Box(modifier = Modifier.fillMaxSize()) {
     PullToRefresh(
         isRefreshing = controller.refreshing,
         onRefresh = { scope.launch { controller.refreshRooms(true) } },
@@ -359,13 +353,19 @@ private fun RoomsContent(
         refreshTexts = listOf("", "", "", ""),
         color = Color.Transparent,
         onPullProgress = onPullProgress,
+        contentPadding = PaddingValues(top = topInset),
         modifier = Modifier.fillMaxSize(),
     ) {
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
         modifier = Modifier.fillMaxSize(),
         state = gridState,
-        contentPadding = contentPadding,
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 0.dp,
+            bottom = contentPadding.calculateBottomPadding(),
+        ),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -535,19 +535,22 @@ private fun RoomsContent(
         }
         if (shownRooms.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    insideMargin = PaddingValues(18.dp),
-                ) {
-                    Text(
-                        text = when {
-                            q.isNotEmpty() -> "没有匹配「$q」的直播间"
-                            controller.roomsLoaded -> "还没有直播间\n点右上角「添加」加入抖音直播间"
-                            else -> "正在加载…"
-                        },
-                        fontSize = 14.sp,
-                        lineHeight = 21.sp,
-                        color = colors.onSurfaceVariantSummary,
+                if (q.isNotEmpty()) {
+                    EmptyState(
+                        iconRes = TablerOutline.drawable.tabler_ic_search_outline,
+                        title = "没有匹配「$q」的直播间",
+                        subtitle = "试试搜主播名、备注或房间号",
+                    )
+                } else if (controller.roomsLoaded) {
+                    EmptyState(
+                        iconRes = TablerOutline.drawable.tabler_ic_video_off_outline,
+                        title = "还没有直播间",
+                        subtitle = "点右上角的 + 添加抖音直播间，添加后会自动检查开播",
+                    )
+                } else {
+                    EmptyState(
+                        iconRes = TablerOutline.drawable.tabler_ic_video_outline,
+                        title = "正在加载直播间…",
                     )
                 }
             }
@@ -770,6 +773,17 @@ private fun RoomCard(
                 )
             }
         }
+    }
+    // 下拉刷新指示器：画在下拉出来的空白处（表头下方）
+    if (pullProgress > 0.01f || controller.refreshing) {
+        PullIndicator(
+            progress = pullProgress,
+            refreshing = controller.refreshing,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = topInset + 10.dp),
+        )
+    }
     }
 }
 
