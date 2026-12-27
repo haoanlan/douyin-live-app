@@ -130,6 +130,7 @@ fun RoomDetailScreen(
     var confirmDelete by remember { mutableStateOf(false) }
     var videoAspect by remember { mutableStateOf(1f) }
     var paused by remember { mutableStateOf(false) }
+    var controlsVisible by remember { mutableStateOf(true) }
     val inPip = MainActivity.inPip.value
 
     LaunchedEffect(roomId) {
@@ -195,7 +196,14 @@ fun RoomDetailScreen(
             exo?.release()
         }
     }
-    LaunchedEffect(streamUrl) { paused = false }
+    LaunchedEffect(streamUrl) { paused = false; controlsVisible = true }
+    // 全屏时 4 秒后自动隐藏控件，点一下画面重新显示
+    LaunchedEffect(fullscreen, controlsVisible) {
+        if (fullscreen && controlsVisible) {
+            delay(4000)
+            controlsVisible = false
+        }
+    }
     LaunchedEffect(paused, exo) {
         // 省流听播也要有声音：不再静音，只是不渲染视频画面
         exo?.volume = 1f
@@ -242,9 +250,11 @@ fun RoomDetailScreen(
     fun enterPip() {
         val act = context as? Activity ?: return
         try {
+            // 竖屏直播用 9:16，横屏用 16:9
+            val ratio = if (videoAspect < 0.95f) Rational(9, 16) else Rational(16, 9)
             act.enterPictureInPictureMode(
                 PictureInPictureParams.Builder()
-                    .setAspectRatio(Rational(16, 9))
+                    .setAspectRatio(ratio)
                     .build()
             )
         } catch (_: Exception) {
@@ -346,6 +356,7 @@ fun RoomDetailScreen(
                 danmus = controller.danmus,
                 danmuTick = controller.danmuTick,
                 paused = paused,
+                controlsVisible = controlsVisible,
                 fullscreen = fullscreen,
                 modifier = if (fullscreen) {
                     Modifier.fillMaxSize()
@@ -362,7 +373,8 @@ fun RoomDetailScreen(
                 onToggleDanmu = { danmuOverlay = !danmuOverlay },
                 onEnterPip = { enterPip() },
                 onToggleFullscreen = { fullscreen = !fullscreen },
-                onTogglePause = { paused = !paused },
+                onTogglePause = { paused = !paused }
+                , onToggleControls = { controlsVisible = !controlsVisible },
             )
 
             if (!fullscreen) {
@@ -563,6 +575,7 @@ private fun PlayerBox(
     danmus: List<DanmuMessage>,
     danmuTick: Int,
     paused: Boolean,
+    controlsVisible: Boolean,
     fullscreen: Boolean,
     modifier: Modifier = Modifier,
     onVideoSize: (Int, Int) -> Unit = { _, _ -> },
@@ -572,10 +585,11 @@ private fun PlayerBox(
     onEnterPip: () -> Unit,
     onToggleFullscreen: () -> Unit,
     onTogglePause: () -> Unit,
+    onToggleControls: () -> Unit,
 ) {
     val live = room.living || room.isRecording
-    val edgeTop = if (fullscreen) WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 8.dp else 10.dp
-    val edgeBottom = if (fullscreen) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 10.dp else 8.dp
+    val edgeTop = if (fullscreen) WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 10.dp else 10.dp
+    val edgeBottom = if (fullscreen) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 12.dp else 12.dp
     DisposableEffect(exo) {
         val listener = object : Player.Listener {
             override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -585,7 +599,15 @@ private fun PlayerBox(
         exo?.addListener(listener)
         onDispose { exo?.removeListener(listener) }
     }
-    Box(modifier = modifier.background(Color(0xFF16171A))) {
+    Box(
+        modifier = modifier
+            .background(Color(0xFF16171A))
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = onToggleControls,
+            ),
+    ) {
         // 未开播显示封面；开播/播放时用灰黑底
         if (!live) {
             val img = room.coverUrl ?: room.avatarUrl
@@ -641,106 +663,126 @@ private fun PlayerBox(
                     .clipToBounds(),
             )
         }
-        // 左上状态（录制中显示计时，参考：● 00:16:05 553）
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(start = 10.dp, top = edgeTop, end = 10.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(Color.Black.copy(alpha = 0.5f))
-                .padding(horizontal = 9.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
+        val showControls = controlsVisible || !fullscreen || !live || exo == null
+        if (showControls) {
+            // 顶部栏：全屏时 = 返回 + 主播名 + 省流听播；竖屏 = 状态徽章 + 省流听播
+            Row(
                 modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
+                    .align(Alignment.TopStart)
+                    .fillMaxWidth()
                     .background(
-                        when {
-                            room.isRecording -> Color(0xFFEF4444)
-                            live -> Color(0xFFF59E0B)
-                            else -> Color(0xFF9CA3AF)
-                        }
-                    ),
-            )
-            Spacer(Modifier.width(5.dp))
-            Text(
-                text = if (room.isRecording) recordTimerText(room, now) else room.statusLabel,
-                fontSize = if (room.isRecording) 13.sp else 11.sp,
-                fontWeight = if (room.isRecording) FontWeight.Bold else FontWeight.Medium,
-                color = Color.White,
-            )
-        }
-        // 右上 省流听播
-        if (live) {
-            OverlayPill(
-                text = "省流听播",
-                active = audioOnly,
-                onClick = onToggleAudioOnly,
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = edgeTop, end = 10.dp),
-            )
-        }
-        // 底部控制条
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))))
-                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = edgeBottom),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (exo != null) {
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.18f))
-                        .clickable(onClick = onTogglePause),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Image(
-                        painter = painterResource(
-                            if (paused) TablerOutline.drawable.tabler_ic_player_play_outline
-                            else TablerOutline.drawable.tabler_ic_player_pause_outline
-                        ),
-                        contentDescription = if (paused) "播放" else "暂停",
-                        colorFilter = ColorFilter.tint(Color.White),
-                        modifier = Modifier.size(17.dp),
+                        if (fullscreen) Brush.verticalGradient(
+                            listOf(Color.Black.copy(alpha = 0.5f), Color.Transparent)
+                        ) else Brush.verticalGradient(
+                            listOf(Color.Transparent, Color.Transparent)
+                        )
+                    )
+                    .padding(start = 10.dp, end = 10.dp, top = edgeTop, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (fullscreen) {
+                    OverlayIconButton(
+                        icon = TablerOutline.drawable.tabler_ic_arrow_left_outline,
+                        label = "退出全屏",
+                        onClick = onToggleFullscreen,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = room.ownerName.ifBlank { "直播间" },
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(Color.Black.copy(alpha = 0.5f))
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when {
+                                        room.isRecording -> Color(0xFFEF4444)
+                                        live -> Color(0xFFF59E0B)
+                                        else -> Color(0xFF9CA3AF)
+                                    }
+                                ),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = if (room.isRecording) recordTimerText(room, now) else room.statusLabel,
+                            fontSize = if (room.isRecording) 13.sp else 11.sp,
+                            fontWeight = if (room.isRecording) FontWeight.Bold else FontWeight.Medium,
+                            color = Color.White,
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                }
+                if (live) {
+                    OverlayPill(
+                        text = "省流听播",
+                        active = audioOnly,
+                        onClick = onToggleAudioOnly,
                     )
                 }
-                Spacer(Modifier.width(8.dp))
             }
-            Text(
-                text = room.platformLabel,
-                fontSize = 12.sp,
-                color = Color.White.copy(alpha = 0.85f),
-            )
-            Spacer(Modifier.weight(1f))
-            OverlayPill(
-                text = "弹幕",
-                active = danmuOverlay,
-                onClick = onToggleDanmu,
-            )
-            Spacer(Modifier.width(8.dp))
-            OverlayPill(
-                text = "小窗",
-                active = false,
-                onClick = onEnterPip,
-            )
-            Spacer(Modifier.width(8.dp))
-            Box(
+            // 底部控制条
+            Row(
                 modifier = Modifier
-                    .height(30.dp)
-                    .width(38.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color.White.copy(alpha = 0.18f))
-                    .clickable(onClick = onToggleFullscreen),
-                contentAlignment = Alignment.Center,
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))))
+                    .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = edgeBottom),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (exo != null) {
+                    OverlayIconButton(
+                        icon = if (paused) TablerOutline.drawable.tabler_ic_player_play_outline
+                        else TablerOutline.drawable.tabler_ic_player_pause_outline,
+                        label = if (paused) "播放" else "暂停",
+                        onClick = onTogglePause,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                if (live) {
+                    OverlayIconButton(
+                        icon = TablerOutline.drawable.tabler_ic_rotate_clockwise_outline,
+                        label = "重连",
+                        onClick = onRetry,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
                 Text(
-                    text = if (fullscreen) "⤢" else "⛶",
-                    fontSize = 14.sp,
-                    color = Color.White,
+                    text = room.platformLabel,
+                    fontSize = 12.sp,
+                    color = Color.White.copy(alpha = 0.85f),
+                )
+                Spacer(Modifier.weight(1f))
+                OverlayPill(
+                    text = "弹幕",
+                    active = danmuOverlay,
+                    onClick = onToggleDanmu,
+                )
+                Spacer(Modifier.width(8.dp))
+                OverlayPill(
+                    text = "小窗",
+                    active = false,
+                    onClick = onEnterPip,
+                )
+                Spacer(Modifier.width(8.dp))
+                OverlayIconButton(
+                    icon = if (fullscreen) TablerOutline.drawable.tabler_ic_minimize_outline
+                    else TablerOutline.drawable.tabler_ic_maximize_outline,
+                    label = if (fullscreen) "退出全屏" else "全屏",
+                    onClick = onToggleFullscreen,
                 )
             }
         }
@@ -955,5 +997,28 @@ private fun DanmakuOverlay(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun OverlayIconButton(
+    icon: Int,
+    label: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.18f))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            painter = painterResource(icon),
+            contentDescription = label,
+            colorFilter = ColorFilter.tint(Color.White),
+            modifier = Modifier.size(17.dp),
+        )
     }
 }
