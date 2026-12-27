@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
 import com.haoanlan.douyinlive.AppController
 import com.haoanlan.douyinlive.data.ResolvedChannel
 import kotlinx.coroutines.launch
