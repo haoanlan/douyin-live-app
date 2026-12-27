@@ -67,7 +67,9 @@ import com.haoanlan.douyinlive.data.ServerFile
 import com.haoanlan.douyinlive.data.formatHms
 import com.haoanlan.douyinlive.net.Api
 import com.haoanlan.douyinlive.net.ApiException
-import com.haoanlan.douyinlive.net.burnVideoimport com.haoanlan.douyinlive.net.biliUsers
+import com.haoanlan.douyinlive.net.applyVideoId
+import com.haoanlan.douyinlive.net.burnVideo
+import com.haoanlan.douyinlive.net.biliUsers
 import com.haoanlan.douyinlive.net.cutVideo
 import com.haoanlan.douyinlive.net.danmuPresets
 import com.haoanlan.douyinlive.net.ffmpegPresets
@@ -595,51 +597,48 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
 
     fun submit() {
         if (running) return
-        try {
-            val first = picked.firstOrNull()
-            if (first == null) {
+        val first = picked.firstOrNull()
+        if (first == null) {
+            resultOk = false
+            resultMsg = "先选择文件"
+            return
+        }
+        if (tool == "merge" && picked.size < 2) {
+            resultOk = false
+            resultMsg = "合并至少需要两个文件"
+            return
+        }
+        if (tool == "cut") {
+            if (cutDurationMs <= 0L || cutUrl == null) {
                 resultOk = false
-                resultMsg = "先选择文件"
+                resultMsg = "视频还没加载好，稍等一下"
                 return
             }
-            if (tool == "merge" && picked.size < 2) {
+            if (cutEndMs <= cutStartMs) {
                 resultOk = false
-                resultMsg = "合并至少需要两个文件"
+                resultMsg = "结束时间要大于开始时间"
                 return
             }
-            if (tool == "cut") {
-                if (cutDurationMs <= 0L || cutUrl == null) {
-                    resultOk = false
-                    resultMsg = "视频还没加载好，稍等一下"
-                    return
-                }
-                if (cutEndMs <= cutStartMs) {
-                    resultOk = false
-                    resultMsg = "结束时间要大于开始时间"
-                    return
-                }
-            }
-            if (tool == "merge" && !mergeSaveOrigin && (mergeOutputDir.isBlank() || mergeOutputName.isBlank())) {
-                resultOk = false
-                resultMsg = "请填写输出目录和输出文件名"
-                return
-            }
-            if (tool == "transcode" && ffPresetId == null) {
-                resultOk = false
-                resultMsg = "还没有视频预设，请先在网页端创建"
-                return
-            }
-            if ((tool == "transcode" || tool == "flv") && saveType == "2" && savePath.isBlank()) {
-                resultOk = false
-                resultMsg = "请填写保存目录"
-                return
-            }
-            if (tool == "upload" && (uid == null || presetId == null)) {
-                resultOk = false
-                resultMsg = "需要选择投稿账号和预设"
-                return
-            }
-        } catch (_: Exception) {
+        }
+        if (tool == "merge" && !mergeSaveOrigin && (mergeOutputDir.isBlank() || mergeOutputName.isBlank())) {
+            resultOk = false
+            resultMsg = "请填写输出目录和输出文件名"
+            return
+        }
+        if (tool == "transcode" && ffPresetId == null) {
+            resultOk = false
+            resultMsg = "还没有视频预设，请先在网页端创建"
+            return
+        }
+        if ((tool == "transcode" || tool == "flv") && saveType == "2" && savePath.isBlank()) {
+            resultOk = false
+            resultMsg = "请填写保存目录"
+            return
+        }
+        if (tool == "upload" && (uid == null || presetId == null)) {
+            resultOk = false
+            resultMsg = "需要选择投稿账号和预设"
+            return
         }
         running = true
         resultOk = null
