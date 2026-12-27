@@ -1,6 +1,9 @@
 package com.haoanlan.douyinlive.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -154,100 +157,84 @@ fun FilesContent(
                         insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     ) { Text(text = "上一级", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
                 }
-                val selectMode = controller.filesSelectMode
-                val selectBg by animateColorAsState(
-                    targetValue = if (selectMode) colors.primary else colors.surfaceContainerHigh,
-                    animationSpec = tween(220),
-                    label = "multiBg",
-                )
-                val selectFg by animateColorAsState(
-                    targetValue = if (selectMode) colors.onPrimary else colors.onSurfaceContainer,
-                    animationSpec = tween(220),
-                    label = "multiFg",
-                )
-                Box(
-                    modifier = Modifier
-                        .height(34.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(selectBg)
-                        .clickable {
-                            controller.filesSelectMode = !controller.filesSelectMode
-                            if (!controller.filesSelectMode) controller.selectedPaths = emptySet()
-                        }
-                        .padding(horizontal = 14.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    AnimatedContent(
-                        targetState = selectMode,
-                        transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
-                        label = "multiLabel",
-                    ) { mode ->
-                        Text(
-                            text = if (mode) "完成" else "多选",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = selectFg,
-                        )
-                    }
-                }
+                MiuixButton(
+                    onClick = {
+                        controller.filesSelectMode = !controller.filesSelectMode
+                        if (!controller.filesSelectMode) controller.selectedPaths = emptySet()
+                    },
+                    colors = if (controller.filesSelectMode) {
+                        ButtonDefaults.buttonColorsPrimary()
+                    } else {
+                        ButtonDefaults.buttonColors(color = colors.surfaceContainerHigh, contentColor = colors.onSurfaceContainer)
+                    },
+                    minHeight = 34.dp,
+                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                ) { Text(text = if (controller.filesSelectMode) "完成" else "多选", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
             }
         }
         item {
-            TextField(
-                value = controller.filesQuery,
-                onValueChange = { controller.filesQuery = it },
-                label = "搜索当前目录",
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        if (controller.filesSelectMode && files.isNotEmpty()) {
-            item {
-                val selectable = files.filter { !it.isDirectory }
-                val allSelected = selectable.isNotEmpty() && selectable.all { it.path in controller.selectedPaths }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MiuixButton(
-                        onClick = {
-                            controller.selectedPaths = if (allSelected) emptySet() else selectable.map { it.path }.toSet()
-                        },
-                        colors = ButtonDefaults.buttonColors(color = colors.surfaceContainerHigh, contentColor = colors.onSurfaceContainer),
-                        minHeight = 32.dp,
-                        insideMargin = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
-                    ) { Text(text = if (allSelected) "取消全选" else "全选", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
-                    if (controller.selectedPaths.isNotEmpty()) {
-                        MiuixButton(
-                            onClick = {
-                                val sel = selectable.filter { it.path in controller.selectedPaths }
-                                scope.launch {
-                                    var firstErr: String? = null
-                                    for (f in sel) {
-                                        val err = controller.downloadFile(f)
-                                        if (err != null) { firstErr = err; break }
-                                    }
-                                    toast(firstErr ?: "已加入下载")
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColorsPrimary(),
-                            minHeight = 32.dp,
-                            insideMargin = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
-                        ) { Text(text = "下载所选 (${controller.selectedPaths.size})", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
-                        MiuixButton(
-                            onClick = {
-                                val deletable = selectable.filter { it.path in controller.selectedPaths && it.canDelete }
-                                if (deletable.isEmpty()) {
-                                    if (listing?.deleteEnabled == false) toast("服务器未开启删除（BILILIVE_TOOLS_DELETE_DIRS）")
-                                    else toast("所选文件不允许删除")
-                                } else {
-                                    pendingDelete = deletable
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                color = colors.error.copy(alpha = 0.14f),
-                                contentColor = colors.error,
-                            ),
-                            minHeight = 32.dp,
-                            insideMargin = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
-                        ) { Text(text = "删除所选", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+            Column {
+                TextField(
+                    value = controller.filesQuery,
+                    onValueChange = { controller.filesQuery = it },
+                    label = "搜索当前目录",
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                AnimatedVisibility(
+                    visible = controller.filesSelectMode && files.isNotEmpty(),
+                    enter = expandVertically(expandFrom = Alignment.Top, animationSpec = tween(220)) + fadeIn(tween(160)),
+                    exit = shrinkVertically(shrinkTowards = Alignment.Top, animationSpec = tween(180)) + fadeOut(tween(120)),
+                ) {
+                    Column {
+                        Spacer(Modifier.height(10.dp))
+                        val selectable = files.filter { !it.isDirectory }
+                        val allSelected = selectable.isNotEmpty() && selectable.all { it.path in controller.selectedPaths }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            MiuixButton(
+                                onClick = {
+                                    controller.selectedPaths = if (allSelected) emptySet() else selectable.map { it.path }.toSet()
+                                },
+                                colors = ButtonDefaults.buttonColors(color = colors.surfaceContainerHigh, contentColor = colors.onSurfaceContainer),
+                                minHeight = 32.dp,
+                                insideMargin = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                            ) { Text(text = if (allSelected) "取消全选" else "全选", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                            if (controller.selectedPaths.isNotEmpty()) {
+                                MiuixButton(
+                                    onClick = {
+                                        val sel = selectable.filter { it.path in controller.selectedPaths }
+                                        scope.launch {
+                                            var firstErr: String? = null
+                                            for (f in sel) {
+                                                val err = controller.downloadFile(f)
+                                                if (err != null) { firstErr = err; break }
+                                            }
+                                            toast(firstErr ?: "已加入下载")
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColorsPrimary(),
+                                    minHeight = 32.dp,
+                                    insideMargin = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                                ) { Text(text = "下载所选 (${controller.selectedPaths.size})", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                                MiuixButton(
+                                    onClick = {
+                                        val deletable = selectable.filter { it.path in controller.selectedPaths && it.canDelete }
+                                        if (deletable.isEmpty()) {
+                                            if (listing?.deleteEnabled == false) toast("服务器未开启删除（BILILIVE_TOOLS_DELETE_DIRS）")
+                                            else toast("所选文件不允许删除")
+                                        } else {
+                                            pendingDelete = deletable
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        color = colors.error.copy(alpha = 0.14f),
+                                        contentColor = colors.error,
+                                    ),
+                                    minHeight = 32.dp,
+                                    insideMargin = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                                ) { Text(text = "删除所选", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                            }
+                        }
                     }
                 }
             }

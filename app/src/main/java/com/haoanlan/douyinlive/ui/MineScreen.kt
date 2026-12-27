@@ -122,7 +122,7 @@ fun MineContent(
                         )
                         Spacer(Modifier.width(3.dp))
                         Text(
-                            text = if (controller.serverChecking) "检测中" else "检测状态",
+                            text = "检测状态",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             color = colors.primary,
@@ -237,13 +237,13 @@ fun MineContent(
                         modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
                     )
                     Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
-                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp)) {
+                        Column(modifier = Modifier.padding(vertical = 2.dp)) {
                             others.forEachIndexed { idx, p ->
                                 val status = controller.serverStatus[p.id]
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .clip(RoundedCornerShape(16.dp))
                                         .clickable(enabled = switching == null) {
                                             switching = p.id
                                             scope.launch {
@@ -252,7 +252,7 @@ fun MineContent(
                                                 if (err != null) toast = err
                                             }
                                         }
-                                        .padding(vertical = 11.dp),
+                                        .padding(horizontal = 14.dp, vertical = 11.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Box(
@@ -313,7 +313,8 @@ fun MineContent(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(start = 18.dp)
+                                            .padding(horizontal = 14.dp)
+                                            .padding(start = 32.dp)
                                             .height(1.dp)
                                             .background(colors.surfaceContainerHigh),
                                     )
