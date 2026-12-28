@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -352,11 +353,14 @@ private fun TaskCard(task: QueueTaskItem, busy: Boolean, onAction: (String) -> U
                 )
                 if (task.percentLabel.isNotEmpty()) {
                     Spacer(Modifier.width(8.dp))
+                    // 定宽 + 右对齐：百分比从 9% 跳到 100% 时标题不会被挤得左右晃
                     Text(
                         text = String.format(java.util.Locale.US, "%.0f%%", labelAnim),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = stateColor,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.width(34.dp),
                     )
                 }
                 if (task.isCompleted) {

@@ -55,6 +55,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.Button as MiuixButton
+import androidx.activity.compose.BackHandler
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -297,6 +298,10 @@ fun RecorderSettingsScreen(controller: AppController, onBack: () -> Unit) {
     var tabIndex by remember { mutableIntStateOf(0) }
     val settingsScroll = rememberScrollState()
     var pickerField by remember { mutableStateOf<RecField?>(null) }
+    var confirmLeave by remember { mutableStateOf(false) }
+
+    // 有未保存修改时拦截返回，别静默丢掉
+    BackHandler(enabled = dirty) { confirmLeave = true }
 
     LaunchedEffect(Unit) {
         try {
@@ -322,7 +327,7 @@ fun RecorderSettingsScreen(controller: AppController, onBack: () -> Unit) {
                     .padding(start = 8.dp, end = 16.dp, top = 4.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                GlassIconButton(onClick = onBack) {
+                GlassIconButton(onClick = { if (dirty) confirmLeave = true else onBack() }) {
                     Image(
                         imageVector = backIcon,
                         contentDescription = "返回",
@@ -556,6 +561,41 @@ fun RecorderSettingsScreen(controller: AppController, onBack: () -> Unit) {
                 ),
                 insideMargin = PaddingValues(vertical = 10.dp, horizontal = 12.dp),
             ) { Text(text = "取消", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+            }
+        }
+    }
+
+    if (confirmLeave) {
+        WindowDialog(
+            show = true,
+            title = "有未保存的修改",
+            summary = "离开后本次修改会丢失",
+            insideMargin = DpSize(22.dp, 16.dp),
+            onDismissRequest = { confirmLeave = false },
+            onDismissFinished = { confirmLeave = false },
+        ) {
+            val dismiss = LocalDismissState.current
+            Column {
+                MiuixButton(
+                    onClick = {
+                        confirmLeave = false
+                        dismiss?.invoke()
+                        onBack()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    insideMargin = PaddingValues(vertical = 10.dp, horizontal = 12.dp),
+                ) { Text(text = "放弃修改", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+                Spacer(Modifier.height(10.dp))
+                MiuixButton(
+                    onClick = { confirmLeave = false; dismiss?.invoke() },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                        color = colors.surfaceContainerHigh,
+                        contentColor = colors.onSurfaceContainer,
+                    ),
+                    insideMargin = PaddingValues(vertical = 10.dp, horizontal = 12.dp),
+                ) { Text(text = "继续编辑", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
             }
         }
     }

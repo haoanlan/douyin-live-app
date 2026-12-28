@@ -21,6 +21,7 @@ class SseConnection(
         .build()
     private var job: Job? = null
     @Volatile private var closed = false
+    @Volatile private var call: okhttp3.Call? = null
 
     fun start(scope: CoroutineScope) {
         if (job != null) return
@@ -34,7 +35,7 @@ class SseConnection(
                         .header("Accept", "text/event-stream")
                         .header("Cache-Control", "no-cache")
                         .build()
-                    client.newCall(req).execute().use { res ->
+                    client.newCall(req).also { call = it }.execute().use { res ->
                         if (!res.isSuccessful) throw IllegalStateException("http ${res.code}")
                         onConnected(true)
                         attempt = 0
@@ -55,9 +56,11 @@ class SseConnection(
                             }
                         }
                     }
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
                     // fallthrough to reconnect
                 }
+                call = null
                 onConnected(false)
                 if (closed) break
                 val waitSec = (1 shl minOf(attempt + 1, 5)).coerceIn(2, 30)
@@ -69,6 +72,9 @@ class SseConnection(
 
     fun close() {
         closed = true
+        // 阻塞读在 readUtf8Line() 上，只 cancel Job 不会断开连接，还要 cancel Call 才能立刻退出
+        runCatching { call?.cancel() }
+        call = null
         job?.cancel()
         job = null
     }

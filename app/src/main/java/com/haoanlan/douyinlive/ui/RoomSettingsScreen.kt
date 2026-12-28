@@ -272,12 +272,32 @@ fun RoomSettingsScreen(
         ) {
             if (controller.settingsLoading || !loaded) {
                 val err = controller.settingsError
-                Text(
-                    text = err ?: "正在加载设置…",
-                    fontSize = 13.sp,
-                    color = if (err != null) colors.error else colors.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(20.dp),
-                )
+                if (err != null) {
+                    Column(modifier = Modifier.padding(20.dp)) {
+                        Text(
+                            text = err,
+                            fontSize = 13.sp,
+                            color = colors.error,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = "点击重试",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.primary,
+                            modifier = Modifier.clickable {
+                                scope.launch { controller.loadSettingsConfig(roomId) }
+                            },
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "正在加载设置…",
+                        fontSize = 13.sp,
+                        color = colors.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(20.dp),
+                    )
+                }
             } else {
                 LazyColumn(
                     modifier = Modifier

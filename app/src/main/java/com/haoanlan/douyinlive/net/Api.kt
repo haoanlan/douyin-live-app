@@ -208,7 +208,8 @@ object Api {
                     coverUrl = if (cover.startsWith("http")) cover else r.coverUrl,
                 )
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             base
         }
     }

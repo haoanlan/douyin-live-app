@@ -677,7 +677,8 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
             withContext(Dispatchers.IO) { Api.applyVideoId(f.path) }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             null
         }
         if (url.isNullOrEmpty()) {
@@ -2235,7 +2236,8 @@ private fun probeVideoMeta(url: String): VideoMeta? {
         val dur = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
         val aspect = if (w > 0 && h > 0) w.toFloat() / h.toFloat() else 0f
         if (aspect <= 0f && dur <= 0L) null else VideoMeta(aspect, dur)
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
         null
     } finally {
         runCatching { mmr.release() }

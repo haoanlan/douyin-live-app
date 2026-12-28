@@ -129,31 +129,36 @@ class AppController(private val app: Application) {
             toolConfigCache = withContext(Dispatchers.IO) { Api.getConfig() }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
         }
         try {
             ffPresetCache = withContext(Dispatchers.IO) { Api.ffmpegPresetOptions() }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
         }
         try {
             danmuPresetCache = withContext(Dispatchers.IO) { Api.danmuPresets() }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
         }
         try {
             biliUsersCache = withContext(Dispatchers.IO) { Api.biliUsers() }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
         }
         try {
             videoPresetsCache = withContext(Dispatchers.IO) { Api.videoPresets() }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
         }
         try {
             // 预取根目录，文件选择器第一次打开也不闪“正在读取”
@@ -162,7 +167,8 @@ class AppController(private val app: Application) {
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
         }
     }
 
@@ -177,7 +183,8 @@ class AppController(private val app: Application) {
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
         }
     }
 
@@ -434,12 +441,9 @@ class AppController(private val app: Application) {
     suspend fun connect(serverRaw: String, key: String, name: String? = null): String? = withContext(Dispatchers.IO) {
         val s = normalizeServer(serverRaw)
         if (s.isEmpty()) return@withContext "请输入服务器地址"
-        val prevServer = server
-        val prevKey = passkey
-        Api.baseUrl = s
-        Api.passkey = key
         try {
-            val v = Api.pingVersion()
+            // 探活走 baseOverride/keyOverride，不动全局 Api.baseUrl —— 否则并发的 8s 轮询会拿新地址+旧密钥去请求，误判 401 被登出
+            val v = Api.pingVersionAt(s, key)
             if (v.isEmpty()) throw ApiException("服务器没有返回版本信息")
             val label = name?.trim().orEmpty().ifEmpty { hostOf(s) }
             val existing = servers.firstOrNull { it.url == s }
@@ -464,6 +468,8 @@ class AppController(private val app: Application) {
             server = s
             passkey = key
             version = v.take(60)
+            Api.baseUrl = s
+            Api.passkey = key
             loggedIn = true
             // 换成（或重新连上）服务器后，上一台的房间/队列/预设/目录缓存全部作废，重新拉首屏
             clearServerData()
@@ -474,8 +480,6 @@ class AppController(private val app: Application) {
         } catch (e: kotlinx.coroutines.CancellationException) {
      throw e
  } catch (e: Exception) {
-            Api.baseUrl = prevServer
-            Api.passkey = prevKey
             e.message ?: "连接失败"
         }
     }
@@ -683,6 +687,13 @@ class AppController(private val app: Application) {
         activeServerId = ""
         Api.baseUrl = ""
         Api.passkey = ""
+        // 清掉浮层状态，否则重新登录会直接弹回旧播放器/文本预览
+        playerUrl = null
+        playerTitle = ""
+        textPreviewTitle = null
+        textPreviewBody = ""
+        danmus = emptyList()
+        danmuConnected = false
         clearServerData()
         loggedIn = false
     }
@@ -702,8 +713,10 @@ class AppController(private val app: Application) {
                 try {
                     val live = withContext(Dispatchers.IO) { Api.liveInfo(list.map { it.id }) }
                     if (epoch != serverEpoch) return
-                    liveCache = live
-                } catch (_: Exception) {
+                    // 合并而不是整份替换：live-info 偶发空响应时不要把已缓存的封面/标题/开播状态清掉
+                    if (live.isNotEmpty()) liveCache = liveCache + live
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
                 }
             }
             // 参考上游：录制中 → 直播中 → 监听中 → 已暂停；同组内保持后端顺序（稳定排序，不抖动）
@@ -715,7 +728,8 @@ class AppController(private val app: Application) {
             try {
                 val disk = withContext(Dispatchers.IO) { Api.diskSpace() }
                 if (disk != null && epoch == serverEpoch) diskSpace = disk
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
             }
             try {
                 val list2 = withContext(Dispatchers.IO) { Api.listTasks() }
@@ -723,7 +737,8 @@ class AppController(private val app: Application) {
                     tasks = sortTasks(list2)
                     tasksLoaded = true
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

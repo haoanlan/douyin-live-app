@@ -52,16 +52,6 @@ fun AppRoot() {
     }
     val view = LocalView.current
 
-    SideEffect {
-        if (!view.isInEditMode) {
-            (view.context as? Activity)?.window?.let { window ->
-                val insets = WindowCompat.getInsetsController(window, view)
-                insets.isAppearanceLightStatusBars = !dark
-                insets.isAppearanceLightNavigationBars = !dark
-            }
-        }
-    }
-
     val lightController = remember { ThemeController(colorSchemeMode = ColorSchemeMode.Light, isDark = false) }
     val darkController = remember { ThemeController(colorSchemeMode = ColorSchemeMode.Dark, isDark = true) }
     val lightColors = lightController.currentColors()
@@ -71,6 +61,17 @@ fun AppRoot() {
         animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
         label = "themeFraction",
     )
+
+    SideEffect {
+        if (!view.isInEditMode) {
+            (view.context as? Activity)?.window?.let { window ->
+                val insets = WindowCompat.getInsetsController(window, view)
+                // 系统栏图标跟着渐变走（过半才切），避免背景还在动画、图标先跳
+                insets.isAppearanceLightStatusBars = fraction < 0.5f
+                insets.isAppearanceLightNavigationBars = fraction < 0.5f
+            }
+        }
+    }
     val colors = remember(lightColors, darkColors, fraction) {
         lerpColors(lightColors, darkColors, fraction)
     }
@@ -86,7 +87,7 @@ fun AppRoot() {
             controller.textPreviewTitle != null -> "textpreview"
             else -> null
         }
-        BackHandler(enabled = overlay != null || settingsId != null || route != "home") {
+        BackHandler(enabled = (overlay != null && overlay != "login") || settingsId != null || route != "home") {
             when {
                 controller.playerUrl != null -> controller.closePlayer()
                 controller.textPreviewTitle != null -> controller.closeTextPreview()

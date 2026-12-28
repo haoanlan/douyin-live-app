@@ -10,6 +10,11 @@ import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.util.Rational
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -214,13 +219,16 @@ fun RoomDetailScreen(
         }
         streamLoading = true
         streamError = null
-        val url = controller.fetchLiveStreamUrl(r.id)
-        streamLoading = false
-        if (url == null) {
-            streamError = "拉流未就绪 · 点击重试"
-            streamUrl = null
-        } else {
-            streamUrl = url
+        try {
+            val url = controller.fetchLiveStreamUrl(r.id)
+            if (url == null) {
+                streamError = "拉流未就绪 · 点击重试"
+                streamUrl = null
+            } else {
+                streamUrl = url
+            }
+        } finally {
+            streamLoading = false
         }
     }
 
@@ -311,7 +319,8 @@ fun RoomDetailScreen(
             onEvent = { payload ->
                 try {
                     parseDanmuSse(JSONObject(payload))?.let { msg -> controller.pushDanmu(msg) }
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
                 }
             },
             onConnected = { connected -> controller.danmuConnected = connected },
@@ -333,7 +342,8 @@ fun RoomDetailScreen(
                     .setAspectRatio(ratio)
                     .build()
             )
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
         }
     }
 
@@ -515,13 +525,19 @@ fun RoomDetailScreen(
                     val monitoring = !room.disableAutoCheck
                     val showStopMonitor = monitoring
                     val showStartMonitor = !monitoring && !room.isRecording
-                    if (showCut || showStopMonitor || showStartMonitor) {
-                        Spacer(Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            if (showCut) {
+                    // 出现/消失带折叠动画，录制状态切换时下面的标签页不再整体跳一下
+                    AnimatedVisibility(
+                        visible = showCut || showStopMonitor || showStartMonitor,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut(),
+                    ) {
+                        Column {
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                if (showCut) {
                                 SecondaryAction(
                                     label = "切割",
                                     icon = TablerOutline.drawable.tabler_ic_cut_outline,
@@ -559,6 +575,7 @@ fun RoomDetailScreen(
                                         toast("已开始监控")
                                     }
                                 }
+                            }
                             }
                         }
                     }
