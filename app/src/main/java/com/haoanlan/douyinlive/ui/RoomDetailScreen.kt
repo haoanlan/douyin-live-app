@@ -7,7 +7,10 @@ import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.util.Rational
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -597,14 +600,7 @@ fun RoomDetailScreen(
                         }
                     } else {
                         if (controller.historyLoading && controller.history.isEmpty()) {
-                            item {
-                                Text(
-                                    text = "正在加载…",
-                                    fontSize = 12.sp,
-                                    color = colors.onSurfaceVariantSummary,
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
-                                )
-                            }
+                            items(4) { HistorySkeletonCard() }
                         } else if (controller.history.isEmpty()) {
                             item {
                                 Text(
@@ -1373,6 +1369,68 @@ private fun HistoryCard(
                     icon = TablerOutline.drawable.tabler_ic_download_outline,
                     onClick = onDownload,
                     enabled = !downloadBusy,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistorySkeletonCard() {
+    val colors = MiuixTheme.colorScheme
+    val transition = rememberInfiniteTransition(label = "historySkeleton")
+    val alpha by transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 0.85f,
+        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+        label = "historySkeletonAlpha",
+    )
+    val block = colors.surfaceContainerHigh.copy(alpha = alpha)
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        insideMargin = PaddingValues(14.dp),
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.6f)
+                    .height(18.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(block),
+            )
+            Spacer(Modifier.height(6.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.4f)
+                    .height(14.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(block),
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(modifier = Modifier.weight(1f)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.45f)
+                            .height(12.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(block),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .width(60.dp)
+                        .height(26.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(block),
+                )
+                Spacer(Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .width(60.dp)
+                        .height(26.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(block),
                 )
             }
         }

@@ -11,8 +11,8 @@ android {
         applicationId = "com.haoanlan.douyinlive"
         minSdk = 33
         targetSdk = 35
-        versionCode = 60
-        versionName = "1.0.9"
+        versionCode = 61
+        versionName = "1.0.10"
     }
 
     signingConfigs {
