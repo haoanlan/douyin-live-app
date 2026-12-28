@@ -14,6 +14,7 @@ class SseConnection(
     private val url: String,
     private val onEvent: (String) -> Unit,
     private val onConnected: (Boolean) -> Unit = {},
+    private val authKey: String = "",
 ) {
     private val client = InsecureTls.builder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -34,6 +35,7 @@ class SseConnection(
                         .url(url)
                         .header("Accept", "text/event-stream")
                         .header("Cache-Control", "no-cache")
+                        .apply { if (authKey.isNotEmpty()) header("Authorization", authKey) }
                         .build()
                     client.newCall(req).also { call = it }.execute().use { res ->
                         if (!res.isSuccessful) throw IllegalStateException("http ${res.code}")

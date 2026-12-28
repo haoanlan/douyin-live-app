@@ -266,9 +266,10 @@ class AppController(private val app: Application) {
         settingsRoomId = id
         val cachedRoom = roomSettingsCache[id]
         val cachedGlobal = toolConfigCache?.optJSONObject("recorder")
-        if (cachedRoom != null && cachedGlobal != null) {
+        if (cachedRoom != null) {
+            // 有预取缓存就同步渲染（全局配置还没预热也先出页面，别退化成“正在加载设置…”）
             settingsLoading = false
-            settingsGlobal = cachedGlobal
+            settingsGlobal = cachedGlobal ?: settingsGlobal
             settingsConfig = JSONObject(cachedRoom.toString())
             return
         }

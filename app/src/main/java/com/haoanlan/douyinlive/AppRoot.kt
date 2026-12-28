@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.haoanlan.douyinlive.ui.HomeScreen
@@ -123,17 +124,31 @@ fun AppRoot() {
                     current == "textpreview" -> TextPreviewScreen(controller)
                     current.startsWith("detail:") -> {
                         val id = current.removePrefix("detail:")
+                        val settingsOpen = settingsId == id
+                        // 与之前 route 切换一致：进设置时详情页退到左侧 1/4，回来时回到 0
+                        val shift by animateFloatAsState(
+                            targetValue = if (settingsOpen) -0.25f else 0f,
+                            animationSpec = tween(280, easing = FastOutSlowInEasing),
+                            label = "detailShift",
+                        )
                         Box(Modifier.fillMaxSize()) {
-                            RoomDetailScreen(
-                                controller,
-                                roomId = id,
-                                onBack = { route = "home" },
-                                onOpenSettings = { rid -> settingsId = rid },
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer { translationX = shift * size.width },
+                            ) {
+                                RoomDetailScreen(
+                                    controller,
+                                    roomId = id,
+                                    obscured = settingsOpen,
+                                    onBack = { route = "home" },
+                                    onOpenSettings = { rid -> settingsId = rid },
+                                )
+                            }
                             AnimatedVisibility(
-                                visible = settingsId == id,
+                                visible = settingsOpen,
                                 enter = slideInHorizontally(tween(280)) { it } + fadeIn(tween(160)),
-                                exit = slideOutHorizontally(tween(280)) { it } + fadeOut(tween(160)),
+                                exit = slideOutHorizontally(tween(280)) { it / 4 } + fadeOut(tween(160)),
                             ) {
                                 RoomSettingsScreen(
                                     controller,

@@ -31,6 +31,7 @@ fun TextPreviewScreen(controller: AppController) {
     val colors = MiuixTheme.colorScheme
     val backdrop = rememberLayerBackdrop()
     val backIcon = MiuixIcons.Symbol.ChevronBackward.toImageVector()
+    val scroll = rememberScrollState()
 
     Scaffold(
         containerColor = colors.surface,
@@ -40,7 +41,7 @@ fun TextPreviewScreen(controller: AppController) {
                 title = controller.textPreviewTitle ?: "预览",
                 expandable = false,
                 backdrop = backdrop,
-                isContentScrolled = true,
+                isContentScrolled = scroll.value > 0,
                 navigationIcon = {
                     GlassIconButton(onClick = { controller.closeTextPreview() }) {
                         Image(
@@ -68,7 +69,7 @@ fun TextPreviewScreen(controller: AppController) {
                 color = colors.onSurface,
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scroll)
                     .padding(16.dp),
             )
         }

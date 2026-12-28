@@ -182,7 +182,7 @@ fun RoomSettingsScreen(
 
     /** 单项设置立即提交后端（PUT 完整配置）；失败时回滚 UI 由调用方传 revert */
     fun patch(field: String, value: Any?, revert: () -> Unit, onOk: () -> Unit = {}) {
-        if (pending) return
+        if (pending) { revert(); return }
         pending = true
         scope.launch {
             val ok = controller.patchSettingsConfig(roomId, JSONObject().put(field, value))
@@ -193,7 +193,7 @@ fun RoomSettingsScreen(
 
     /** 修改「跟随全局」字段时同时写入 noGlobalFollowFields，否则后端仍读全局值，改了不生效 */
     fun patchGlobal(field: String, value: Any?, revert: () -> Unit) {
-        if (pending) return
+        if (pending) { revert(); return }
         val ngArr = (controller.roomSettingsCache[roomId]
             ?: controller.settingsConfig)?.optJSONArray("noGlobalFollowFields")
         val set = LinkedHashSet<String>()
@@ -216,7 +216,7 @@ fun RoomSettingsScreen(
     }
 
     fun patchHandleTime(enabled: Boolean, a: String, b: String, revert: () -> Unit) {
-        if (pending) return
+        if (pending) { revert(); return }
         val arr = JSONArray().apply {
             if (enabled) {
                 put(if (a.isBlank()) JSONObject.NULL else a.trim())

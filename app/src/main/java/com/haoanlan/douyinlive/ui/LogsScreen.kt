@@ -66,7 +66,7 @@ fun LogsScreen(controller: AppController, onBack: () -> Unit) {
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            errorText = e.message ?: "读取日志失败"
+            if ((e.message ?: "").contains("密钥")) controller.logout() else errorText = e.message ?: "读取日志失败"
         } finally {
             loading = false
         }

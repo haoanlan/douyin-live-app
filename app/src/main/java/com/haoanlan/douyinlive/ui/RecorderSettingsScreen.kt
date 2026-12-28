@@ -302,6 +302,8 @@ fun RecorderSettingsScreen(controller: AppController, onBack: () -> Unit) {
 
     // 有未保存修改时拦截返回，别静默丢掉
     BackHandler(enabled = dirty) { confirmLeave = true }
+    // 切 Tab 回到顶部，别继承上一个 Tab 的滚动位置
+    LaunchedEffect(tabIndex) { settingsScroll.scrollTo(0) }
 
     LaunchedEffect(Unit) {
         try {

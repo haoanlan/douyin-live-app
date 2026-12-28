@@ -143,9 +143,12 @@ fun HomeScreen(
     LaunchedEffect(Unit) {
         if (!controller.roomsLoaded) controller.refreshRooms(fetchLive = true)
         controller.warmToolCaches()
+        var tick = 0
         while (true) {
             delay(8000)
-            controller.refreshRooms(fetchLive = false, silent = true)
+            tick++
+            // 每 3 次轮询（24s）带一次 live-info：只靠列表拿不到新开播/新封面
+            controller.refreshRooms(fetchLive = tick % 3 == 0, silent = true)
         }
     }
 
@@ -336,13 +339,6 @@ private fun RoomsContent(
     query: String,
     onOpenRoom: (String) -> Unit,
 ) {
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(1000)
-            now = System.currentTimeMillis()
-        }
-    }
     val scope = rememberCoroutineScope()
     val colors = MiuixTheme.colorScheme
     val q = query.trim()
@@ -563,7 +559,6 @@ private fun RoomsContent(
         gridItems(shownRooms, key = { it.id }) { room ->
             RoomCard(
                 item = room,
-                now = now,
                 onClick = { onOpenRoom(room.id) },
             )
         }
@@ -713,10 +708,29 @@ fun RoomAvatar(item: RecorderItem, size: Dp) {
     }
 }
 
+/** 录制时长单独 tick：只让这一小块每秒重组，首页卡片不跟着整屏刷新 */
+@Composable
+private fun ElapsedText(item: RecorderItem, modifier: Modifier = Modifier) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(item.id) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+    Text(
+        text = item.elapsedText(now),
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = Color.White,
+        maxLines = 1,
+        modifier = modifier,
+    )
+}
+
 @Composable
 private fun RoomCard(
     item: RecorderItem,
-    now: Long,
     onClick: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -786,12 +800,8 @@ private fun RoomCard(
                     )
                 }
                 if (item.isRecording) {
-                    Text(
-                        text = item.elapsedText(now),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
-                        maxLines = 1,
+                    ElapsedText(
+                        item = item,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(end = 8.dp, bottom = 7.dp),

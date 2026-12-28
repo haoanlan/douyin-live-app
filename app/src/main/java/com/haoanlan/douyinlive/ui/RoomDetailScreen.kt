@@ -137,6 +137,8 @@ import top.yukonga.miuix.kmp.window.WindowDialog
 fun RoomDetailScreen(
     controller: AppController,
     roomId: String,
+    /** 上层盖了设置页时暂停播放（画面保留、声音停） */
+    obscured: Boolean = false,
     onBack: () -> Unit,
     onOpenSettings: (String) -> Unit,
 ) {
@@ -270,10 +272,10 @@ fun RoomDetailScreen(
             controlsVisible = false
         }
     }
-    LaunchedEffect(paused, exo) {
-        // 省流听播也要有声音：不再静音，只是不渲染视频画面
+    LaunchedEffect(paused, exo, obscured) {
+        // 省流听播也要有声音：不再静音，只是不渲染视频画面；设置页盖在上面时暂停
         exo?.volume = 1f
-        if (exo != null) exo.playWhenReady = !paused
+        if (exo != null) exo.playWhenReady = !paused && !obscured
     }
     LaunchedEffect(fullscreen, videoAspect, aspectKnown) {
         val act = context as? Activity
@@ -324,6 +326,7 @@ fun RoomDetailScreen(
                 }
             },
             onConnected = { connected -> controller.danmuConnected = connected },
+            authKey = Api.passkey,
         )
         sse.start(scope)
         onDispose {
@@ -397,7 +400,7 @@ fun RoomDetailScreen(
                     .padding(top = paddingValues.calculateTopPadding()),
             ) {
                 Text(
-                    text = "直播间不存在或已删除",
+                    text = if (controller.roomsLoaded) "直播间不存在或已删除" else "正在加载…",
                     fontSize = 14.sp,
                     color = colors.onSurfaceVariantSummary,
                     modifier = Modifier.padding(24.dp),
@@ -441,6 +444,7 @@ fun RoomDetailScreen(
                 danmus = controller.danmus,
                 danmuTick = controller.danmuTick,
                 paused = paused,
+                obscured = obscured,
                 controlsVisible = controlsVisible,
                 fullscreen = fullscreen,
                 vodTitle = vodTitle.takeIf { vodUrl != null },
@@ -648,7 +652,7 @@ fun RoomDetailScreen(
                                 )
                             }
                         } else {
-                            items(controller.history, key = { it.id }) { entry ->
+                            items(controller.history) { entry ->
                                 HistoryCard(
                                     entry = entry,
                                     onClick = {
@@ -744,6 +748,7 @@ private fun PlayerBox(
     danmus: List<DanmuMessage>,
     danmuTick: Int,
     paused: Boolean,
+    obscured: Boolean,
     controlsVisible: Boolean,
     fullscreen: Boolean,
     vodTitle: String? = null,
@@ -761,7 +766,7 @@ private fun PlayerBox(
     val live = room.living || room.isRecording
     val showCover = !live && streamUrl == null && vodTitle == null
     // AndroidView 的 factory 只跑一次，用它读最新暂停状态
-    val pausedNow = rememberUpdatedState(paused)
+    val pausedNow = rememberUpdatedState(paused || obscured)
     val edgeTop = if (fullscreen) WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 10.dp else 10.dp
     val edgeBottom = if (fullscreen) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 12.dp else 12.dp
     // 回放进度：轮询位置/时长，拖动时暂停回写位置

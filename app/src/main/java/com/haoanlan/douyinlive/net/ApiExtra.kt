@@ -176,8 +176,8 @@ fun Api.whyUploadFailed(channelId: String): String? {
 // ---------------- SSE ----------------
 
 fun Api.danmaSseUrl(recorderId: String): String {
-    val auth = URLEncoder.encode(passkey, "UTF-8")
-    return base() + "/sse/recorder/danma?auth=$auth&id=" + URLEncoder.encode(recorderId, "UTF-8")
+    // 密钥走 Authorization 头（后端 authMiddleware 先读 header），不放进 URL，避免出现在日志/代理记录里
+    return base() + "/sse/recorder/danma?id=" + URLEncoder.encode(recorderId, "UTF-8")
 }
 
 // ---------------- 视频处理工具 ----------------
