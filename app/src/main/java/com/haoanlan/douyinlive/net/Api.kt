@@ -38,6 +38,7 @@ object Api {
         timeoutSeconds: Long = 25,
         baseOverride: String? = null,
         keyOverride: String? = null,
+        connectTimeoutSeconds: Long? = null,
     ): Any? {
         val base = (baseOverride ?: baseUrl).trim().trimEnd('/')
         if (base.isEmpty()) throw ApiException("未配置服务器地址")
@@ -54,8 +55,14 @@ object Api {
             val payload = body?.toString() ?: ""
             builder.method(method, payload.toRequestBody(jsonType))
         }
-        val callClient = if (timeoutSeconds == 25L) client else client.newBuilder()
-            .readTimeout(timeoutSeconds, TimeUnit.SECONDS).build()
+        val callClient = if (timeoutSeconds == 25L && connectTimeoutSeconds == null) client else client.newBuilder()
+            .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
+            .apply {
+                if (connectTimeoutSeconds != null) {
+                    connectTimeout(connectTimeoutSeconds, TimeUnit.SECONDS)
+                }
+            }
+            .build()
         val res = try {
             callClient.newCall(builder.build()).execute()
         } catch (e: java.io.IOException) {
@@ -118,8 +125,13 @@ object Api {
     fun pingVersion(): String = request("GET", "/common/version")?.toString()?.trim().orEmpty()
 
     fun pingVersionAt(base: String, key: String): String =
-        request("GET", "/common/version", timeoutSeconds = 8, baseOverride = base, keyOverride = key)
-            ?.toString()?.trim().orEmpty()
+        request(
+            "GET", "/common/version",
+            timeoutSeconds = 4,
+            baseOverride = base,
+            keyOverride = key,
+            connectTimeoutSeconds = 4,
+        )?.toString()?.trim().orEmpty()
 
     fun getConfig(): JSONObject = request("GET", "/config") as? JSONObject ?: JSONObject()
 

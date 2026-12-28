@@ -46,6 +46,8 @@ import com.haoanlan.douyinlive.net.restartTask
 import com.haoanlan.douyinlive.net.startTask
 import com.haoanlan.douyinlive.net.videoPresets
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class AppController(private val app: Application) {
@@ -582,12 +584,19 @@ class AppController(private val app: Application) {
         val prev = serverStatus
         serverStatus = servers.associate { it.id to prev[it.id] }
         try {
-            val result = withContext(Dispatchers.IO) {
-                servers.map { p ->
-                    p.id to runCatching { Api.pingVersionAt(p.url, p.passkey).isNotEmpty() }.getOrDefault(false)
-                }.toMap()
+            val targets = servers
+            coroutineScope {
+                targets.forEach { p ->
+                    launch {
+                        val ok = withContext(Dispatchers.IO) {
+                            runCatching { Api.pingVersionAt(p.url, p.passkey).isNotEmpty() }.getOrDefault(false)
+                        }
+                        withContext(Dispatchers.Main.immediate) {
+                            serverStatus = serverStatus + (p.id to ok)
+                        }
+                    }
+                }
             }
-            serverStatus = result
         } finally {
             serverChecking = false
             lastPingAt = System.currentTimeMillis()

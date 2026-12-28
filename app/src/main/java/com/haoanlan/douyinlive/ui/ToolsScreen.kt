@@ -1,5 +1,6 @@
 package com.haoanlan.douyinlive.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
@@ -475,6 +476,11 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("douyinlive", android.content.Context.MODE_PRIVATE) }
+    val syncTargetKey = "sync_target_path_" + controller.activeServerId
+    fun toast(msg: String) {
+        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+    }
     val def = TOOLS.firstOrNull { it.key == tool }
     val backIcon = MiuixIcons.Symbol.ChevronBackward.toImageVector()
     val multi = def?.multi ?: true
@@ -531,15 +537,13 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
     var overrideFile by remember { mutableStateOf(cachedV2?.optBoolean("override", true) ?: true) }
     var syncType by remember { mutableStateOf("aliyunpan") }
     var driveType by remember { mutableStateOf("resource") }
-    var targetPath by remember { mutableStateOf("") }
+    var targetPath by remember(syncTargetKey) { mutableStateOf(prefs.getString(syncTargetKey, "") ?: "") }
     var title by remember { mutableStateOf("") }
     var users by remember { mutableStateOf(cachedUsers ?: emptyList<JSONObject>()) }
     var presets by remember { mutableStateOf(cachedVideoPresets ?: emptyList<JSONObject>()) }
     var uid by remember { mutableStateOf((cachedUsers?.firstOrNull()?.optInt("uid") ?: 0).takeIf { it != 0 }) }
     var presetId by remember { mutableStateOf(cachedVideoPresets?.firstOrNull()?.optString("id")) }
     var running by remember { mutableStateOf(false) }
-    var resultOk by remember { mutableStateOf<Boolean?>(null) }
-    var resultMsg by remember { mutableStateOf("") }
 
     // ---- 视频切片预览 ----
     var cutUrl by remember { mutableStateOf<String?>(null) }
@@ -641,8 +645,7 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            resultOk = false
-            resultMsg = e.message ?: "加载预设失败"
+            toast(e.message ?: "加载预设失败")
             cfgLoaded = true
         }
     }
@@ -756,60 +759,51 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
         if (running) return
         val first = picked.firstOrNull()
         if (first == null) {
-            resultOk = false
-            resultMsg = "先选择文件"
+            toast("先选择文件")
             return
         }
         if (tool == "merge" && picked.size < 2) {
-            resultOk = false
-            resultMsg = "合并至少需要两个文件"
+            toast("合并至少需要两个文件")
             return
         }
         if (tool == "cut") {
             if (cutDurationMs <= 0L || cutUrl == null) {
-                resultOk = false
-                resultMsg = "视频还没加载好，稍等一下"
+                toast("视频还没加载好，稍等一下")
                 return
             }
             if (cutEndMs <= cutStartMs) {
-                resultOk = false
-                resultMsg = "结束时间要大于开始时间"
+                toast("结束时间要大于开始时间")
                 return
             }
             if (cutFileName.isBlank()) {
-                resultOk = false
-                resultMsg = "请填写输出文件名"
+                toast("请填写输出文件名")
                 return
             }
             if (cutSaveType == "2" && cutSavePath.isBlank()) {
-                resultOk = false
-                resultMsg = "请填写保存目录"
+                toast("请填写保存目录")
                 return
             }
         }
         if (tool == "merge" && !mergeSaveOrigin && (mergeOutputDir.isBlank() || mergeOutputName.isBlank())) {
-            resultOk = false
-            resultMsg = "请填写输出目录和输出文件名"
+            toast("请填写输出目录和输出文件名")
             return
         }
         if ((tool == "transcode" || tool == "cut") && ffPresetId == null) {
-            resultOk = false
-            resultMsg = "请选择视频预设"
+            toast("请选择视频预设")
             return
         }
         if ((tool == "transcode" || tool == "flv") && saveType == "2" && savePath.isBlank()) {
-            resultOk = false
-            resultMsg = "请填写保存目录"
+            toast("请填写保存目录")
             return
         }
         if (tool == "upload" && (uid == null || presetId == null)) {
-            resultOk = false
-            resultMsg = "需要选择投稿账号和预设"
+            toast("需要选择投稿账号和预设")
             return
         }
+        if (tool == "sync") {
+            prefs.edit().putString(syncTargetKey, targetPath.trim()).apply()
+        }
         running = true
-        resultOk = null
-        resultMsg = ""
         scope.launch {
             try {
                 val count = picked.size
@@ -907,12 +901,18 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                         }
                     }
                 }
-                resultOk = true
-                resultMsg = "已提交 $count 个任务，在「队列」里看进度"
+                val msg = "已提交 $count 个任务，在「队列」里看进度"
+                toast(msg)
+                picked = emptyList()
+                if (tool == "cut") {
+                    showCutSheet = false
+                    cutPlayer?.stop()
+                    cutPlayer?.clearMediaItems()
+                }
+                controller.refreshTasks(true)
                 onSuccess?.invoke()
             } catch (e: Exception) {
-                resultOk = false
-                resultMsg = e.message ?: "提交失败"
+                toast(e.message ?: "提交失败")
             } finally {
                 running = false
             }
@@ -980,31 +980,6 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                     .navigationBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 10.dp),
             ) {
-                if (resultMsg.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background((if (resultOk == true) Color(0xFF10B981) else colors.error).copy(alpha = 0.10f))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = if (resultOk == true) "✓" else "!",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (resultOk == true) Color(0xFF10B981) else colors.error,
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = resultMsg,
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            color = if (resultOk == true) Color(0xFF10B981) else colors.error,
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                }
                 val verb = when (tool) {
                     "merge" -> "开始合并"
                     "transcode" -> "开始转码"
@@ -1016,8 +991,6 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                 MiuixButton(
                     onClick = {
                         if (tool == "cut") {
-                            resultOk = null
-                            resultMsg = ""
                             showCutSheet = true
                         } else {
                             submit()
@@ -1075,11 +1048,9 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                         )
                     }
                     Spacer(Modifier.height(8.dp))
-                    val listBoxModifier = if (picked.isEmpty()) {
-                        Modifier.fillMaxWidth().height(84.dp)
-                    } else {
-                        Modifier.fillMaxWidth().heightIn(max = 96.dp)
-                    }
+                    val listBoxModifier = Modifier
+                        .fillMaxWidth()
+                        .height(96.dp)
                     Box(modifier = listBoxModifier) {
                         if (picked.isEmpty()) {
                             Column(
@@ -1632,13 +1603,6 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                     checked = cutOverride,
                     onChange = { cutOverride = it },
                 )
-                if (resultOk == false && resultMsg.isNotEmpty()) {
-                    Text(
-                        text = resultMsg,
-                        fontSize = 12.sp,
-                        color = colors.error,
-                    )
-                }
                 MiuixButton(
                     onClick = { submit { showCutSheet = false } },
                     enabled = !running,
