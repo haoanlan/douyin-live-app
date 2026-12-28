@@ -295,6 +295,7 @@ fun RecorderSettingsScreen(controller: AppController, onBack: () -> Unit) {
     var savedMsg by remember { mutableStateOf<String?>(null) }
     var savedOk by remember { mutableStateOf(true) }
     var tabIndex by remember { mutableIntStateOf(0) }
+    val settingsScroll = rememberScrollState()
     var pickerField by remember { mutableStateOf<RecField?>(null) }
 
     LaunchedEffect(Unit) {
@@ -458,11 +459,16 @@ fun RecorderSettingsScreen(controller: AppController, onBack: () -> Unit) {
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                 }
-                else -> Column(
+                else -> Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState()),
+                        .fadingTopEdge(settingsScroll, 26.dp),
                 ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(settingsScroll),
+                    ) {
                     Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
                         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
                             recTabs[tabIndex].fields.forEachIndexed { idx, field ->
@@ -487,20 +493,9 @@ fun RecorderSettingsScreen(controller: AppController, onBack: () -> Unit) {
                         }
                     }
                     Spacer(Modifier.height(14.dp))
+                    }
                 }
             }
-            // 顶部渐变：列表从标签栏下方滚过时不硬切（叠在内容上）
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(26.dp)
-                    .align(Alignment.TopCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(colors.surface, colors.surface.copy(alpha = 0f))
-                        )
-                    ),
-            )
             }
         }
     }

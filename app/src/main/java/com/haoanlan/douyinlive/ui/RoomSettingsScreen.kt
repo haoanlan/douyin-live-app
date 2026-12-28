@@ -272,15 +272,7 @@ fun RoomSettingsScreen(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
-                        .drawWithContent {
-                            drawContent()
-                            drawRect(
-                                brush = Brush.verticalGradient(
-                                    listOf(colors.surface, colors.surface.copy(alpha = 0f))
-                                ),
-                                size = Size(size.width, 44.dp.toPx()),
-                            )
-                        },
+                        .fadingTopEdge(listState, 26.dp),
                     state = listState,
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
