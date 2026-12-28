@@ -179,6 +179,7 @@ fun PlayerScreen(controller: AppController) {
                         }
                     },
                     update = { view -> view.player = exo },
+                    onRelease = { it.player = null },
                     modifier = Modifier.fillMaxSize(),
                 )
                 if (buffering) {

@@ -182,9 +182,9 @@ fun parseFileListing(o: JSONObject): ServerFileListing {
         )
     }
     return ServerFileListing(
-        rootPath = o.optString("rootPath", ""),
-        currentPath = o.optString("currentPath", ""),
-        parentPath = o.optString("parentPath", "").ifEmpty { null },
+        rootPath = if (o.isNull("rootPath")) "" else o.optString("rootPath", ""),
+        currentPath = if (o.isNull("currentPath")) "" else o.optString("currentPath", ""),
+        parentPath = (if (o.isNull("parentPath")) "" else o.optString("parentPath", "")).ifEmpty { null },
         deleteEnabled = o.optBoolean("deleteEnabled", false),
         files = list,
     )

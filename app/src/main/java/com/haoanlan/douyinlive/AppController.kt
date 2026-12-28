@@ -70,6 +70,9 @@ class AppController(private val app: Application) {
     /** 房间列表请求序号：并发的刷新（手动 + 8s 轮询）里只认最新一次的结果，旧响应直接丢 */
     private var roomsSeq = 0
 
+    /** 没有页面在场时也要继续的收尾工作（删服务器切到下一台后刷新首屏） */
+    private val bgScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main.immediate)
+
     /** 开播状态防抖：连续若干次明确 false 才把「直播中」降级，避免来回横跳 */
     private val liveFalseStreak = HashMap<String, Int>()
 
@@ -255,6 +258,9 @@ class AppController(private val app: Application) {
     // ---- 文本预览 ----
     var textPreviewTitle by mutableStateOf<String?>(null)
     var textPreviewBody by mutableStateOf("")
+    /** 文本预览 / 打开视频的请求令牌：连点 A→B 时晚到的 A 结果不能覆盖 B */
+    private var textPreviewToken = 0
+    private var playerToken = 0
 
     // ---- 直播间设置（网页标准配置） ----
     var settingsConfig by mutableStateOf<JSONObject?>(null)
@@ -264,8 +270,6 @@ class AppController(private val app: Application) {
     var settingsSaving by mutableStateOf(false)
         private set
     var settingsError by mutableStateOf<String?>(null)
-    var settingsSaved by mutableStateOf(false)
-        private set
     /** 全局 recorder 配置（/config 的 recorder 段），用于计算「跟随全局」字段的实际生效值 */
     var settingsGlobal by mutableStateOf<JSONObject?>(null)
         private set
@@ -273,7 +277,6 @@ class AppController(private val app: Application) {
     suspend fun loadSettingsConfig(id: String) {
         val epoch = serverEpoch
         settingsError = null
-        settingsSaved = false
         settingsRoomId = id
         val cachedRoom = roomSettingsCache[id]
         val cachedGlobal = toolConfigCache?.optJSONObject("recorder")
@@ -303,39 +306,6 @@ class AppController(private val app: Application) {
             if (isAuthError(e)) logout() else settingsError = e.message ?: "加载设置失败"
         } finally {
             if (settingsRoomId == id) settingsLoading = false
-        }
-    }
-
-    suspend fun saveSettingsConfig(id: String, patch: JSONObject): Boolean {
-        val epoch = serverEpoch
-        settingsSaving = true
-        settingsError = null
-        try {
-            val saved = withContext(Dispatchers.IO) {
-                val current = JSONObject(Api.getRecorderConfig(id).toString())
-                current.put("id", id)
-                val it = patch.keys()
-                while (it.hasNext()) {
-                    val k = it.next()
-                    current.put(k, patch.get(k))
-                }
-                Api.putRecorder(id, current)
-                current
-            }
-            if (epoch != serverEpoch) return false
-            roomSettingsCache = roomSettingsCache + (id to JSONObject(saved.toString()))
-            settingsSaved = true
-            refreshRooms(false, silent = true)
-            if (settingsRoomId == id) settingsConfig = JSONObject(saved.toString())
-            settingsGlobal = toolConfigCache?.optJSONObject("recorder") ?: settingsGlobal
-            return true
-        } catch (e: kotlinx.coroutines.CancellationException) {
-     throw e
- } catch (e: Exception) {
-            if (isAuthError(e)) logout() else settingsError = e.message ?: "保存失败"
-            return false
-        } finally {
-            settingsSaving = false
         }
     }
 
@@ -602,6 +572,12 @@ class AppController(private val app: Application) {
                     .putString("version", next.version)
                     .putString("active_server_id", next.id)
                     .apply()
+                // 和 switchServer 一样补上首屏：切到下一台后立刻拉列表+开播信息，不然首页一直没封面
+                lastPingAt = 0
+                bgScope.launch {
+                    refreshRooms(true)
+                    warmToolCaches()
+                }
             }
         }
     }
@@ -1201,19 +1177,22 @@ class AppController(private val app: Application) {
 
 
     suspend fun openTextPreview(file: ServerFile) {
+        val token = ++textPreviewToken
         textPreviewTitle = file.name
         textPreviewBody = "读取中…"
         try {
             val text = withContext(Dispatchers.IO) { Api.previewFileText(file.path) }
-            textPreviewBody = text
+            if (token == textPreviewToken) textPreviewBody = text
         } catch (e: kotlinx.coroutines.CancellationException) {
      throw e
  } catch (e: Exception) {
+            if (token != textPreviewToken) return
             if (isAuthError(e)) logout() else textPreviewBody = e.message ?: "读取失败"
         }
     }
 
     fun closeTextPreview() {
+        textPreviewToken++
         textPreviewTitle = null
         textPreviewBody = ""
     }
@@ -1225,9 +1204,11 @@ class AppController(private val app: Application) {
             return
         }
         actionError = null
+        val token = ++playerToken
         try {
             withContext(Dispatchers.IO) {
                 val url = Api.applyVideoId(file.path)
+                if (token != playerToken) return@withContext
                 if (url == null) {
                     actionError = "无法打开视频"
                 } else {
@@ -1238,6 +1219,7 @@ class AppController(private val app: Application) {
         } catch (e: kotlinx.coroutines.CancellationException) {
      throw e
  } catch (e: Exception) {
+            if (token != playerToken) return
             if (isAuthError(e)) logout() else actionError = e.message ?: "无法打开视频"
         }
     }

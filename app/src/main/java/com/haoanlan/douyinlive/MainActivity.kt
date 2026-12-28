@@ -11,17 +11,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         installCrashLogger()
-        // 冷启动窗口背景按保存的主题取：浅色主题不再先闪一帧深色
-        val mode = getSharedPreferences("douyinlive", MODE_PRIVATE).getString("theme_mode", "system") ?: "system"
-        val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        val dark = when (mode) {
-            "dark" -> true
-            "light" -> false
-            else -> night
-        }
-        window.setBackgroundDrawable(
-            android.graphics.drawable.ColorDrawable(if (dark) 0xFF121419.toInt() else 0xFFF7F8FA.toInt())
-        )
+        inPip.value = false
         enableEdgeToEdge()
         setContent {
             AppRoot()

@@ -30,6 +30,10 @@ object Api {
         .writeTimeout(15, TimeUnit.SECONDS)
         .build()
 
+    /** 文本预览用：newBuilder 复用同一个连接池/调度器，只把读超时放宽（以前每次预览都新建一个 client） */
+    fun textPreviewClient(): OkHttpClient =
+        client.newBuilder().readTimeout(20, TimeUnit.SECONDS).build()
+
     fun request(
         method: String,
         path: String,
@@ -88,7 +92,11 @@ object Api {
         return when {
             m.contains("Unable to resolve host") || m.contains("UnknownHost") -> "找不到服务器地址，请检查地址是否填写正确"
             m.contains("timeout", ignoreCase = true) || e is java.net.SocketTimeoutException ->
-                "连接服务器超时，请检查网络或服务器是否在线"
+                if (m.contains("failed to connect", ignoreCase = true) || m.contains("connect timed out", ignoreCase = true)) {
+                    "连接服务器超时，请检查网络或服务器是否在线"
+                } else {
+                    "服务器响应超时（已连上但太久没返回），稍后再试"
+                }
             m.contains("refused", ignoreCase = true) -> "服务器拒绝连接，请确认服务已启动"
             else -> "连不上服务器，请检查网络或服务器地址"
         }

@@ -76,7 +76,7 @@ fun LogsScreen(controller: AppController, onBack: () -> Unit) {
     LaunchedEffect(auto) {
         if (!auto) return@LaunchedEffect
         while (true) {
-            delay(2500)
+            delay(5000)
             load()
         }
     }
@@ -143,10 +143,16 @@ fun LogsScreen(controller: AppController, onBack: () -> Unit) {
                 Switch(checked = auto, onCheckedChange = { auto = it })
             }
             val err = errorText
-            if (err != null && text.isEmpty()) {
-                Text(text = err, fontSize = 13.sp, color = colors.error)
-            } else {
-                Column(
+            if (err != null) {
+                // 有旧日志时也要把刷新失败显示出来，不然看起来一切正常
+                Text(
+                    text = if (text.isEmpty()) err else "刷新失败：$err",
+                    fontSize = 13.sp,
+                    color = colors.error,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+            }
+            Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
@@ -159,7 +165,6 @@ fun LogsScreen(controller: AppController, onBack: () -> Unit) {
                         fontFamily = FontFamily.Monospace,
                         color = colors.onSurface,
                     )
-                }
             }
         }
     }

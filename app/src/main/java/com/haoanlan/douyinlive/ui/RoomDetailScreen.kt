@@ -205,9 +205,9 @@ fun RoomDetailScreen(
 
     BackHandler(enabled = fullscreen || vodUrl != null) {
         if (vodUrl != null) {
-            // 回放中返回 = 直接回上一页（不再只是退掉回放停在封面）；想回直播间用画面左上角「返回直播」
+            // 回放中返回 = 直接回上一页；不先 exitVod：页面的退出动画里会把 vodTitle 清掉，露出封面/头像闪一下
+            // （播放器在详情页销毁时由 DisposableEffect 释放）。想回直播间用画面左上角「返回直播」
             fullscreen = false
-            exitVod()
             onBack()
         } else if (fullscreen) {
             fullscreen = false

@@ -286,7 +286,7 @@ private fun QueueTab(label: String, count: Int, selected: Boolean, onClick: () -
     }
 }
 
-private val TASK_PREFIX = Regex("^[^:：]{1,10}[:：]\\s*")
+private val TASK_PREFIX = Regex("^[\\u4e00-\\u9fa5A-Za-z]{1,10}任务[:：]\\s*")
 
 private fun cleanTaskName(name: String): String = name.replace(TASK_PREFIX, "").trim().ifEmpty { name }
 

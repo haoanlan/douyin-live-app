@@ -14,8 +14,11 @@ import java.net.URLEncoder
 private fun Api.base(): String = baseUrl.trim().trimEnd('/')
 
 fun Api.fullUrl(path: String): String {
-    if (path.startsWith("http://") || path.startsWith("https://")) return path
-    return base() + (if (path.startsWith("/")) path else "/$path")
+    val p = path.trim()
+    // 协议相对地址（//host/x）和小写/大写 scheme 都要认
+    if (p.startsWith("//")) return "https:" + p
+    if (p.startsWith("http://", ignoreCase = true) || p.startsWith("https://", ignoreCase = true)) return p
+    return base() + (if (p.startsWith("/")) p else "/$p")
 }
 
 fun Api.diskSpace(): DiskSpaceInfo? {
@@ -105,7 +108,11 @@ fun Api.createFileDownload(path: String): String {
 fun Api.deleteFile(path: String) {
     val raw = request("POST", "/files/delete", body = JSONObject().put("path", path))
     val o = raw as? JSONObject
-    if (o == null || o.optString("path") != path || o.optString("message") != "删除成功") {
+    // 服务端会 path.resolve 归一化（盘符大小写、末尾斜杠、..），所以按归一化后的路径比，不要求字符串完全一样
+    fun norm(s: String): String = s.trim().trimEnd('/', '\\').replace('\\', '/').lowercase()
+    val serverPath = o?.optString("path").orEmpty()
+    val pathOk = serverPath.isEmpty() || norm(serverPath) == norm(path)
+    if (o == null || o.optString("message") != "删除成功" || !pathOk) {
         throw ApiException("服务器未确认删除成功")
     }
 }
@@ -115,7 +122,7 @@ fun Api.assetsDownloadUrl(fileId: String): String = base() + "/assets/download/"
 fun Api.previewFileText(path: String): String {
     val id = createFileDownload(path)
     val url = base() + "/assets/download/" + URLEncoder.encode(id, "UTF-8")
-    val client = InsecureTls.builder().readTimeout(20, java.util.concurrent.TimeUnit.SECONDS).build()
+    val client = textPreviewClient()
     val req = okhttp3.Request.Builder().url(url).apply {
         if (passkey.isNotEmpty()) header("Authorization", passkey)
     }.build()
@@ -166,13 +173,6 @@ fun Api.liveStreamUrl(recorderId: String): String? {
     return fullUrl(u)
 }
 
-fun Api.whyUploadFailed(channelId: String): String? {
-    val raw = request("GET", "/common/whyUploadFailed", mapOf("roomId" to channelId))
-    val o = raw as? JSONObject ?: return null
-    val reason = o.optString("reason", "").ifEmpty { o.optString("message", "") }
-    return reason.ifEmpty { null }
-}
-
 // ---------------- SSE ----------------
 
 fun Api.danmaSseUrl(recorderId: String): String {
@@ -185,7 +185,10 @@ fun Api.danmaSseUrl(recorderId: String): String {
 private fun Api.postTask(path: String, body: JSONObject): String {
     val raw = request("POST", path, body = body, timeoutSeconds = 40)
     val o = (unwrap(raw) as? JSONObject) ?: (raw as? JSONObject) ?: throw ApiException("返回格式异常")
-    return o.optString("taskId", "")
+    val id = o.optString("taskId", "")
+    // 没拿到任务 ID 就别让界面说「已提交」——后端可能返回了 {code:0} 之类的包装
+    if (id.isBlank()) throw ApiException("服务器未返回任务ID")
+    return id
 }
 
 fun Api.mergeVideos(
@@ -325,6 +328,7 @@ fun Api.syncFile(file: String, type: String, targetPath: String, aliyunpanDriveT
     return when (raw) {
         is String -> raw
         is JSONObject -> raw.optString("taskId", raw.toString())
+        is Number -> raw.toString()
         else -> ""
     }
 }
