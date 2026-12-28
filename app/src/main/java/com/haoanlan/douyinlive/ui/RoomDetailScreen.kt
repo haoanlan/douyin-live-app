@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.pm.ActivityInfo
 import android.util.Rational
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -56,6 +57,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -131,6 +133,14 @@ fun RoomDetailScreen(
     val colors = MiuixTheme.colorScheme
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val showTopFade by remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 }
+    }
+    val topFadeAlpha by animateFloatAsState(
+        targetValue = if (showTopFade) 1f else 0f,
+        animationSpec = tween(180),
+        label = "roomDetailTopFade",
+    )
     val context = LocalContext.current
     val backIcon = MiuixIcons.Symbol.ChevronBackward.toImageVector()
     val room = controller.rooms.firstOrNull { it.id == roomId }
@@ -583,6 +593,7 @@ fun RoomDetailScreen(
                                     listOf(colors.surface, colors.surface.copy(alpha = 0f))
                                 ),
                                 size = Size(size.width, 26.dp.toPx()),
+                                alpha = topFadeAlpha,
                             )
                         },
                     state = listState,
