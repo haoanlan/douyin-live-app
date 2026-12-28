@@ -204,10 +204,13 @@ fun RoomDetailScreen(
     }
 
     BackHandler(enabled = fullscreen || vodUrl != null) {
-        if (fullscreen) {
+        if (vodUrl != null) {
+            // 回放中返回 = 直接回上一页（不再只是退掉回放停在封面）；想回直播间用画面左上角「返回直播」
             fullscreen = false
-        } else if (vodUrl != null) {
             exitVod()
+            onBack()
+        } else if (fullscreen) {
+            fullscreen = false
         }
     }
 
