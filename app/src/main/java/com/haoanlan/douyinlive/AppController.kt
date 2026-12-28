@@ -67,6 +67,9 @@ class AppController(private val app: Application) {
     /** 服务器代次：每次清空服务器数据自增，跨 await 的旧响应靠它丢弃，避免写回新服务器 */
     private var serverEpoch = 0
 
+    /** 房间列表请求序号：并发的刷新（手动 + 8s 轮询）里只认最新一次的结果，旧响应直接丢 */
+    private var roomsSeq = 0
+
     /** 开播状态防抖：连续若干次明确 false 才把「直播中」降级，避免来回横跳 */
     private val liveFalseStreak = HashMap<String, Int>()
 
@@ -715,17 +718,18 @@ class AppController(private val app: Application) {
 
     suspend fun refreshRooms(fetchLive: Boolean, silent: Boolean = false) {
         val epoch = serverEpoch
+        val mySeq = ++roomsSeq
         if (!silent) {
             refreshing = true
             listError = null
         }
         try {
             val list = withContext(Dispatchers.IO) { Api.listRooms(false) }
-            if (epoch != serverEpoch) return
+            if (epoch != serverEpoch || mySeq != roomsSeq) return
             if (fetchLive) {
                 try {
                     val live = withContext(Dispatchers.IO) { Api.liveInfo(list.map { it.id }) }
-                    if (epoch != serverEpoch) return
+                    if (epoch != serverEpoch || mySeq != roomsSeq) return
                     // 合并而不是整份替换：live-info 偶发空响应时不要把已缓存的封面/标题/开播状态清掉
                     if (live.isNotEmpty()) liveCache = liveCache + live
                 } catch (e: Exception) {

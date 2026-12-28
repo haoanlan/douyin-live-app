@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -80,6 +81,7 @@ fun AppRoot() {
         lerpColors(lightColors, darkColors, fraction)
     }
 
+    val stateHolder = rememberSaveableStateHolder()
     androidx.compose.runtime.CompositionLocalProvider(
         LocalTargetColors provides if (dark) darkColors else lightColors,
     ) {
@@ -112,18 +114,22 @@ fun AppRoot() {
                 transitionSpec = {
                     if (targetState == "login" || initialState == "login") {
                         fadeIn(tween(200)) togetherWith fadeOut(tween(160))
-                    } else if (navDepth(targetState) > navDepth(initialState)) {
-                        // 进二级页：新页从右进，旧页往左退
+                    } else if (navDepth(targetState) > navDepth(initialState) ||
+                        (targetState == "player" || targetState == "textpreview")
+                    ) {
+                        // 进二级页 / 打开覆盖层（详情→播放器、详情→文本预览是同深度）：新页从右进，旧页往左退
                         (slideInHorizontally(tween(280)) { it } + fadeIn(tween(160))) togetherWith
-                            (slideOutHorizontally(tween(280)) { -it / 4 } + fadeOut(tween(160)))
+                            (slideOutHorizontally(tween(280)) { -it / 4 } + fadeOut(tween(280)))
                     } else {
                         // 返回/关闭：新页从屏外完整滑入，旧页往右退
                         (slideInHorizontally(tween(280)) { -it } + fadeIn(tween(160))) togetherWith
-                            (slideOutHorizontally(tween(280)) { it / 4 } + fadeOut(tween(160)))
+                            (slideOutHorizontally(tween(280)) { it / 4 } + fadeOut(tween(280)))
                     }
                 },
                 label = "route",
             ) { current ->
+                // 按 route 保存可保存状态：进详情/预览再回来，首页的滚动位置、搜索词、各页滚动位置都还在
+                stateHolder.SaveableStateProvider(current) {
                 when {
                     current == "login" -> LoginScreen(controller)
                     current == "player" -> PlayerScreen(controller)
@@ -199,6 +205,7 @@ fun AppRoot() {
                         onOpenTool = { key -> route = "tool:$key" },
                         onOpenPage = { page -> route = page },
                     )
+                }
                 }
             }
         }

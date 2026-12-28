@@ -51,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -60,6 +61,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.geometry.Offset
@@ -109,6 +111,8 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.icon.symbol.Video
 import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
+import top.yukonga.miuix.kmp.material.GlassMaterials
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
@@ -140,8 +144,8 @@ fun HomeScreen(
     // 用 currentPage（跟原来一致）：settledPage 导致标题/底栏高亮要等滑完才动，副作用太多
     val currentTab = pagerState.currentPage
     val titles = listOf("录播tools", "队列", "处理", "文件", "我的")
-    var searching by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     var showAddDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(pagerState.currentPage) { onTabSelected(pagerState.currentPage) }
@@ -165,6 +169,9 @@ fun HomeScreen(
     val navIconTools = ImageVector.vectorResource(TablerOutline.drawable.tabler_ic_tools_outline)
     val navIconFolder = ImageVector.vectorResource(TablerOutline.drawable.tabler_ic_folder_outline)
     val navIconMine = MiuixIcons.Symbol.Settings.toImageVector()
+    // 底栏玻璃材质是按背景亮度（<0.5）在深浅两套之间硬切的：主题渐变到半路会突然换材质 → 浅色切换时闪一下。
+    // 这里按“目标主题”挑好材质传进去，整段过渡只用一套，不再半路跳变。
+    val targetIsDark = (targetColors ?: colors).background.luminance() < 0.5f
     val navItems = remember(navIconRoom, navIconQueue, navIconTools, navIconFolder, navIconMine) {
         listOf(
             GlassNavigationItem(icon = navIconRoom, label = "房间"),
@@ -195,6 +202,8 @@ fun HomeScreen(
                 },
                 backdrop = backdrop,
                 shadow = null,
+                material = if (targetIsDark) GlassMaterials.PuredThinGlassDark else GlassMaterials.PuredThinGlassLight,
+                stroke = GlassEdgeStrokes.forTheme(isDark = targetIsDark),
                 // 底栏自己会对图标/文字颜色做 animateColorAsState；喂“过渡中的颜色”会让它追一个还在变的目标 → 慢半拍。
                 // 这里直接喂目标主题的文字色，让它自己平滑过渡一次。
                 selectedColor = (targetColors ?: colors).let {

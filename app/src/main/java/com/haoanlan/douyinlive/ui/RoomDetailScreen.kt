@@ -198,6 +198,9 @@ fun RoomDetailScreen(
         vodEntryId = null
         paused = false
         controlsVisible = true
+        // 回到直播：流地址没拿到的（进房时离线、或回放期间才开播）重新拉一次，别停在封面头像
+        val r = room
+        if (r != null && (r.living || r.isRecording) && streamUrl == null) reconnectTick++
     }
 
     BackHandler(enabled = fullscreen || vodUrl != null) {
@@ -917,7 +920,7 @@ private fun PlayerBox(
                     .clipToBounds(),
             )
         }
-        val showControls = controlsVisible || !live || streamUrl == null || vodTitle != null
+        val showControls = controlsVisible || (streamUrl == null && vodTitle == null)
         if (showControls) {
             // 顶部栏：全屏时 = 返回 + 主播名 + 省流听播；竖屏 = 状态徽章 + 省流听播
             Row(
