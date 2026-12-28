@@ -750,9 +750,15 @@ private fun PlayerBox(
             }
         }
     }
-    DisposableEffect(exo) {
+    // 视频尺寸是否已知：未知时 TextureView 会以 aspect=0 铺满容器导致首帧拉伸，先盖一层底色
+    var sizeKnown by remember(exo, streamUrl, vodTitle) {
+        mutableStateOf(exo?.videoSize?.let { it.width > 0 && it.height > 0 } ?: false)
+    }
+    DisposableEffect(exo, streamUrl, vodTitle) {
+        if (exo?.videoSize?.let { it.width > 0 && it.height > 0 } == true) sizeKnown = true
         val listener = object : Player.Listener {
             override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) sizeKnown = true
                 onVideoSize(videoSize.width, videoSize.height)
             }
         }
@@ -805,6 +811,10 @@ private fun PlayerBox(
                 modifier = Modifier.fillMaxSize(),
                 onRelease = { it.player = null },
             )
+            // 尺寸未定前遮住画面，避免 TextureView 以 aspect=0 铺满容器产生的拉伸帧
+            if (!sizeKnown) {
+                Box(modifier = Modifier.fillMaxSize().background(Color(0xFF16171A)))
+            }
         } else if (exo != null && audioOnly) {
             LaunchedEffect(exo, audioOnly) { exo.playWhenReady = true }
         }

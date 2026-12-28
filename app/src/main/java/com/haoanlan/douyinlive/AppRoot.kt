@@ -106,9 +106,9 @@ fun AppRoot() {
                         (slideInHorizontally(tween(280)) { it } + fadeIn(tween(160))) togetherWith
                             (slideOutHorizontally(tween(280)) { -it / 4 } + fadeOut(tween(160)))
                     } else {
-                        // 返回：新页从左回，旧页往右退
-                        (slideInHorizontally(tween(280)) { -it / 4 } + fadeIn(tween(160))) togetherWith
-                            (slideOutHorizontally(tween(280)) { it } + fadeOut(tween(160)))
+                        // 返回/关闭：新页从屏外完整滑入，旧页往右退
+                        (slideInHorizontally(tween(280)) { -it } + fadeIn(tween(160))) togetherWith
+                            (slideOutHorizontally(tween(280)) { it / 4 } + fadeOut(tween(160)))
                     }
                 },
                 label = "route",
