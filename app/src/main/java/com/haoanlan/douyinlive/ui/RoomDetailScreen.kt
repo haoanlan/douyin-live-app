@@ -772,7 +772,7 @@ private fun PlayerBox(
     val statusTopInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     var fullscreenTopInset by remember { mutableStateOf(statusTopInset) }
     LaunchedEffect(statusTopInset) { if (statusTopInset > fullscreenTopInset) fullscreenTopInset = statusTopInset }
-    val edgeTop = if (fullscreen) fullscreenTopInset + 10.dp else 10.dp
+    val edgeTop = if (fullscreen) fullscreenTopInset + 2.dp else 10.dp
     val edgeBottom = if (fullscreen) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 12.dp else 12.dp
     // 回放进度：轮询位置/时长，拖动时暂停回写位置
     var vodPosMs by remember { mutableLongStateOf(0L) }

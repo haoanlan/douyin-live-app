@@ -135,14 +135,14 @@ fun HomeScreen(
         ),
     )
     val scope = rememberCoroutineScope()
-    // 用 settledPage：松手停稳后才切标题/底栏高亮，滑到一半不会提前变
-    val currentTab = pagerState.settledPage
+    // 用 currentPage（跟原来一致）：settledPage 导致标题/底栏高亮要等滑完才动，副作用太多
+    val currentTab = pagerState.currentPage
     val titles = listOf("录播tools", "队列", "处理", "文件", "我的")
     var searching by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var showAddDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(pagerState.settledPage) { onTabSelected(pagerState.settledPage) }
+    LaunchedEffect(pagerState.currentPage) { onTabSelected(pagerState.currentPage) }
 
 
     LaunchedEffect(Unit) {
