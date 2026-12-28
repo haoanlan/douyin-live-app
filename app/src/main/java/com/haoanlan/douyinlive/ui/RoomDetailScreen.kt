@@ -767,7 +767,12 @@ private fun PlayerBox(
     val showCover = !live && streamUrl == null && vodTitle == null
     // AndroidView 的 factory 只跑一次，用它读最新暂停状态
     val pausedNow = rememberUpdatedState(paused || obscured)
-    val edgeTop = if (fullscreen) WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 10.dp else 10.dp
+    // 全屏时系统栏被隐藏，insets 会归零；记住隐藏前的高度，顶部返回 / 省流听播要留出状态栏的位置，
+    // 不然把状态栏划出来会直接盖在按钮上
+    val statusTopInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    var fullscreenTopInset by remember { mutableStateOf(statusTopInset) }
+    LaunchedEffect(statusTopInset) { if (statusTopInset > fullscreenTopInset) fullscreenTopInset = statusTopInset }
+    val edgeTop = if (fullscreen) fullscreenTopInset + 10.dp else 10.dp
     val edgeBottom = if (fullscreen) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 12.dp else 12.dp
     // 回放进度：轮询位置/时长，拖动时暂停回写位置
     var vodPosMs by remember { mutableLongStateOf(0L) }

@@ -128,7 +128,11 @@ fun HomeScreen(
         rememberLazyListState(),
         rememberLazyListState(),
         rememberLazyListState(),
-        rememberLazyListState(),
+        // 文件列表用上次的滚动位置做初值：第一帧就在原位，不再先渲染顶部再跳过去（闪一帧）
+        rememberLazyListState(
+            initialFirstVisibleItemIndex = controller.filesScrollIndex,
+            initialFirstVisibleItemScrollOffset = controller.filesScrollOffset,
+        ),
     )
     val scope = rememberCoroutineScope()
     // 用 settledPage：松手停稳后才切标题/底栏高亮，滑到一半不会提前变
@@ -153,13 +157,16 @@ fun HomeScreen(
         }
     }
 
-    val navItems = listOf(
+    // 图标/文案固定不变：每次重组都新建一份会让 GlassNavigationBar 内部记的状态反复重建，主题渐变时底栏会闪
+    val navItems = remember {
+        listOf(
         GlassNavigationItem(icon = MiuixIcons.Symbol.Video.toImageVector(), label = "房间"),
         GlassNavigationItem(icon = ImageVector.vectorResource(TablerOutline.drawable.tabler_ic_stack_2_outline), label = "队列"),
         GlassNavigationItem(icon = ImageVector.vectorResource(TablerOutline.drawable.tabler_ic_tools_outline), label = "处理"),
         GlassNavigationItem(icon = ImageVector.vectorResource(TablerOutline.drawable.tabler_ic_folder_outline), label = "文件"),
         GlassNavigationItem(icon = MiuixIcons.Symbol.Settings.toImageVector(), label = "我的"),
-    )
+        )
+    }
 
     val density = LocalDensity.current
     val statusTopDp = with(density) { WindowInsets.statusBars.getTop(density).toDp() }

@@ -2,6 +2,7 @@ package com.haoanlan.douyinlive.ui
 
 import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -88,13 +89,26 @@ fun MineContent(
     fun toast(msg: String) {
         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
     }
-    val spin = rememberInfiniteTransition(label = "detectSpin")
-    val spinAngle by spin.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(800, easing = LinearEasing), RepeatMode.Restart),
-        label = "spinAngle",
-    )
+    // 检测图标：自己用 Animatable 转圈；检测结束时把剩下的小半圈转完再归位，不再瞬间回 0（会闪一下）
+    val spinAngle = remember { Animatable(0f) }
+    LaunchedEffect(controller.serverChecking) {
+        if (controller.serverChecking) {
+            while (true) {
+                spinAngle.snapTo(0f)
+                spinAngle.animateTo(360f, tween(800, easing = LinearEasing))
+            }
+        } else if (spinAngle.value > 0f) {
+            val deg = spinAngle.value
+            spinAngle.animateTo(
+                targetValue = 360f,
+                animationSpec = tween(
+                    durationMillis = ((360f - deg) / 360f * 800f).toInt().coerceAtLeast(60),
+                    easing = LinearEasing,
+                ),
+            )
+            spinAngle.snapTo(0f)
+        }
+    }
 
     LaunchedEffect(controller.servers.size, controller.activeServerId) {
         controller.pingServers()
@@ -142,7 +156,7 @@ fun MineContent(
                             ),
                             modifier = Modifier
                                 .size(13.dp)
-                                .rotate(if (controller.serverChecking) spinAngle else 0f),
+                                .rotate(spinAngle.value),
                         )
                         Spacer(Modifier.width(3.dp))
                         Text(
