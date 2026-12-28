@@ -1181,7 +1181,7 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                                         if (cutUrl != null && cutPlayer != null) {
                                             AndroidView(
                                                 factory = { ctx ->
-                                                    PlayerView(ctx).apply {
+                                                    createTexturePlayerView(ctx).apply {
                                                         useController = false
                                                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                                                         player = cutPlayer

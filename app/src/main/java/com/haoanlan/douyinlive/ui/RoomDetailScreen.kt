@@ -382,7 +382,7 @@ fun RoomDetailScreen(
                 if (exo != null) {
                     AndroidView(
                         factory = { ctx ->
-                            PlayerView(ctx).apply {
+                            createTexturePlayerView(ctx).apply {
                                 useController = false
                                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                                 player = exo
@@ -793,7 +793,7 @@ private fun PlayerBox(
         if (exo != null && !audioOnly) {
             AndroidView(
                 factory = { ctx ->
-                    PlayerView(ctx).apply {
+                    createTexturePlayerView(ctx).apply {
                         useController = false
                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                         player = exo

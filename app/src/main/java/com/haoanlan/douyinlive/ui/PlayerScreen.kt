@@ -172,7 +172,7 @@ fun PlayerScreen(controller: AppController) {
             ) {
                 AndroidView(
                     factory = { ctx ->
-                        PlayerView(ctx).apply {
+                        createTexturePlayerView(ctx).apply {
                             useController = false
                             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                             player = exo

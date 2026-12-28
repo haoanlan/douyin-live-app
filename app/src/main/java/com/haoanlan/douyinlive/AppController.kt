@@ -757,28 +757,44 @@ class AppController(private val app: Application) {
         }
     }
 
+    /** 详情请求序号：房间快速切换时，旧请求晚返回不得覆盖新房间的数据 */
+    private var detailLoadToken = 0
+
     suspend fun loadDetail(id: String, channelId: String, providerId: String) {
+        val token = ++detailLoadToken
+        // 进了新房间立刻清掉上一个房间的共享状态，避免详情页先闪一下旧数据
+        history = emptyList()
+        historyLoading = true
+        autoRecord = null
         detailBusy = true
         try {
-            autoRecord = withContext(Dispatchers.IO) {
-                val cfg = Api.getRecorderConfig(id)
-                !cfg.optBoolean("disableAutoCheck", false)
+            val auto = try {
+                withContext(Dispatchers.IO) {
+                    val cfg = Api.getRecorderConfig(id)
+                    !cfg.optBoolean("disableAutoCheck", false)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
             }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-     throw e
- } catch (e: Exception) {
-            autoRecord = null
+            if (token != detailLoadToken) return
+            autoRecord = auto
+            val hist = try {
+                withContext(Dispatchers.IO) { Api.recordHistory(channelId, providerId) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emptyList()
+            }
+            if (token != detailLoadToken) return
+            history = hist
+        } finally {
+            if (token == detailLoadToken) {
+                detailBusy = false
+                historyLoading = false
+            }
         }
-        detailBusy = false
-        historyLoading = true
-        try {
-            history = withContext(Dispatchers.IO) { Api.recordHistory(channelId, providerId) }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-     throw e
- } catch (e: Exception) {
-            history = emptyList()
-        }
-        historyLoading = false
     }
 
     suspend fun setAutoRecord(id: String, value: Boolean) {
