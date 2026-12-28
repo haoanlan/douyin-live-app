@@ -158,13 +158,18 @@ fun HomeScreen(
     }
 
     // 图标/文案固定不变：每次重组都新建一份会让 GlassNavigationBar 内部记的状态反复重建，主题渐变时底栏会闪
-    val navItems = remember {
+    val navIconRoom = MiuixIcons.Symbol.Video.toImageVector()
+    val navIconQueue = ImageVector.vectorResource(TablerOutline.drawable.tabler_ic_stack_2_outline)
+    val navIconTools = ImageVector.vectorResource(TablerOutline.drawable.tabler_ic_tools_outline)
+    val navIconFolder = ImageVector.vectorResource(TablerOutline.drawable.tabler_ic_folder_outline)
+    val navIconMine = MiuixIcons.Symbol.Settings.toImageVector()
+    val navItems = remember(navIconRoom, navIconQueue, navIconTools, navIconFolder, navIconMine) {
         listOf(
-        GlassNavigationItem(icon = MiuixIcons.Symbol.Video.toImageVector(), label = "房间"),
-        GlassNavigationItem(icon = ImageVector.vectorResource(TablerOutline.drawable.tabler_ic_stack_2_outline), label = "队列"),
-        GlassNavigationItem(icon = ImageVector.vectorResource(TablerOutline.drawable.tabler_ic_tools_outline), label = "处理"),
-        GlassNavigationItem(icon = ImageVector.vectorResource(TablerOutline.drawable.tabler_ic_folder_outline), label = "文件"),
-        GlassNavigationItem(icon = MiuixIcons.Symbol.Settings.toImageVector(), label = "我的"),
+            GlassNavigationItem(icon = navIconRoom, label = "房间"),
+            GlassNavigationItem(icon = navIconQueue, label = "队列"),
+            GlassNavigationItem(icon = navIconTools, label = "处理"),
+            GlassNavigationItem(icon = navIconFolder, label = "文件"),
+            GlassNavigationItem(icon = navIconMine, label = "我的"),
         )
     }
 

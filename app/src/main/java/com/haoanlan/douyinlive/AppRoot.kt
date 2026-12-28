@@ -57,8 +57,8 @@ fun AppRoot() {
 
     val lightController = remember { ThemeController(colorSchemeMode = ColorSchemeMode.Light, isDark = false) }
     val darkController = remember { ThemeController(colorSchemeMode = ColorSchemeMode.Dark, isDark = true) }
-    val lightColors = remember { lightController.currentColors() }
-    val darkColors = remember { darkController.currentColors() }
+    val lightColors = lightController.currentColors()
+    val darkColors = darkController.currentColors()
     val fraction by animateFloatAsState(
         targetValue = if (dark) 1f else 0f,
         animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
