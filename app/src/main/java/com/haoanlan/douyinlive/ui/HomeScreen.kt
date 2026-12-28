@@ -573,12 +573,31 @@ private fun RoomsContent(
                 }
             }
             if (diskLow) {
-                Text(
-                    text = "服务器可用空间不足 15 GB，请及时清理",
-                    fontSize = 11.sp,
-                    color = Color(0xFFEF4444),
-                    modifier = Modifier.padding(start = 4.dp, top = 6.dp),
-                )
+                // 独立一条圆角告警条，不再是一行贴在夹缝里的红字
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFFEF4444).copy(alpha = 0.10f))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFEF4444)),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "服务器可用空间不足 15 GB，请及时清理",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color(0xFFEF4444),
+                        maxLines = 1,
+                    )
+                }
             }
             }
         }

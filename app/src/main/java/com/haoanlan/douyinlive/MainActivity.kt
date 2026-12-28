@@ -12,6 +12,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         installCrashLogger()
         inPip.value = false
+        // 启动窗底色跟着保存的主题走（清单里的 windowBackground 现在按系统深浅给，这里是应用内强制了另一种主题时兜底）
+        val mode = getSharedPreferences("douyinlive", MODE_PRIVATE).getString("theme_mode", "system") ?: "system"
+        val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val dark = when (mode) {
+            "dark" -> true
+            "light" -> false
+            else -> night
+        }
+        window.setBackgroundDrawable(
+            android.graphics.drawable.ColorDrawable(if (dark) 0xFF0B0E13.toInt() else 0xFFF7F8FA.toInt())
+        )
         enableEdgeToEdge()
         setContent {
             AppRoot()
