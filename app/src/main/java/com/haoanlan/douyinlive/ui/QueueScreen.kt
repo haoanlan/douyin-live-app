@@ -260,14 +260,17 @@ private fun QueueTab(label: String, count: Int, selected: Boolean, onClick: () -
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 color = if (selected) colors.onSurface else colors.onSurfaceVariantSummary,
             )
-            if (count > 0) {
-                Spacer(Modifier.width(2.dp))
-                Text(
-                    text = "$count",
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (selected) colors.primary else colors.onSurfaceVariantSummary,
-                )
+            Spacer(Modifier.width(2.dp))
+            // 固定槽位：0→1 时标签宽度不再跳
+            Box(modifier = Modifier.width(14.dp), contentAlignment = Alignment.CenterStart) {
+                if (count > 0) {
+                    Text(
+                        text = "$count",
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (selected) colors.primary else colors.onSurfaceVariantSummary,
+                    )
+                }
             }
         }
         Box(

@@ -4,6 +4,7 @@ import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -17,6 +18,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -125,17 +127,21 @@ fun AppRoot() {
                     current.startsWith("detail:") -> {
                         val id = current.removePrefix("detail:")
                         val settingsOpen = settingsId == id
-                        // 与之前 route 切换一致：进设置时详情页退到左侧 1/4，回来时回到 0
-                        val shift by animateFloatAsState(
-                            targetValue = if (settingsOpen) -0.25f else 0f,
-                            animationSpec = tween(280, easing = FastOutSlowInEasing),
-                            label = "detailShift",
-                        )
+                        // 与 route 切换一致：进设置时详情退到 -1/4；关闭时详情要从屏外整屏滑入，不能从 -1/4 起步（会盖住设置页=闪一下）
+                        val shift = remember { Animatable(0f) }
+                        LaunchedEffect(settingsOpen) {
+                            if (settingsOpen) {
+                                shift.animateTo(-0.25f, tween(280, easing = FastOutSlowInEasing))
+                            } else if (shift.value != 0f) {
+                                shift.snapTo(-1f)
+                                shift.animateTo(0f, tween(280, easing = FastOutSlowInEasing))
+                            }
+                        }
                         Box(Modifier.fillMaxSize()) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .graphicsLayer { translationX = shift * size.width },
+                                    .graphicsLayer { translationX = shift.value * size.width },
                             ) {
                                 RoomDetailScreen(
                                     controller,
