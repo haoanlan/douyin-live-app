@@ -154,6 +154,7 @@ fun RoomDetailScreen(
     var streamLoading by remember { mutableStateOf(false) }
     var streamError by remember { mutableStateOf<String?>(null) }
     var reconnectTick by remember { mutableIntStateOf(0) }
+    var sseRetry by remember { mutableIntStateOf(0) }
     var audioOnly by remember { mutableStateOf(false) }
     var danmuOverlay by remember { mutableStateOf(true) }
     var fullscreen by remember { mutableStateOf(false) }
@@ -169,14 +170,15 @@ fun RoomDetailScreen(
     var vodBusyId by remember { mutableStateOf<Long?>(null) }
     val inPip = MainActivity.inPip.value
 
-    LaunchedEffect(roomId) {
+    // room?.id 进 key：进程被杀重建后 rooms 是空的，等 refreshRooms 回来再补拉详情
+    LaunchedEffect(roomId, room?.id) {
         val current = controller.rooms.firstOrNull { it.id == roomId }
         if (current != null) {
             controller.loadDetail(current.id, current.channelId, current.providerId)
+            controller.prefetchRoomSettings(roomId)
         } else {
             controller.refreshRooms(false, silent = true)
         }
-        controller.prefetchRoomSettings(roomId)
     }
     LaunchedEffect(roomId) {
         while (true) {
@@ -313,9 +315,12 @@ fun RoomDetailScreen(
         }
     }
 
-    // 实时弹幕 SSE
-    DisposableEffect(roomId) {
+    // 实时弹幕 SSE（sseRetry 自增 = 手动重连，重新建一条连接）
+    LaunchedEffect(roomId) {
         controller.clearDanmus()
+        sseRetry = 0
+    }
+    DisposableEffect(roomId, sseRetry) {
         val sse = SseConnection(
             url = Api.danmaSseUrl(roomId),
             onEvent = { payload ->
@@ -325,7 +330,11 @@ fun RoomDetailScreen(
                     if (e is kotlinx.coroutines.CancellationException) throw e
                 }
             },
-            onConnected = { connected -> controller.danmuConnected = connected },
+            onConnected = { connected ->
+                controller.danmuConnected = connected
+                if (connected) controller.danmuRetries = 0
+            },
+            onRetrying = { tries -> controller.danmuRetries = tries },
             authKey = Api.passkey,
         )
         sse.start(scope)
@@ -602,11 +611,29 @@ fun RoomDetailScreen(
                     }
                     Spacer(Modifier.weight(1f))
                     if (tab == 0) {
-                        Text(
-                            text = if (controller.danmuConnected) "● 已连接" else "连接中…",
-                            fontSize = 11.sp,
-                            color = if (controller.danmuConnected) colors.primary else colors.onSurfaceVariantSummary,
-                        )
+                        if (controller.danmuRetries >= 3) {
+                            // 连了几次都失败：给一个能点的地方重连（不是 toast）
+                            Text(
+                                text = "弹幕已断开 · 点击重试",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.error,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(colors.error.copy(alpha = 0.10f))
+                                    .clickable {
+                                        controller.danmuRetries = 0
+                                        sseRetry++
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        } else {
+                            Text(
+                                text = if (controller.danmuConnected) "● 已连接" else "连接中…",
+                                fontSize = 11.sp,
+                                color = if (controller.danmuConnected) colors.primary else colors.onSurfaceVariantSummary,
+                            )
+                        }
                     } else if (controller.history.isNotEmpty()) {
                         Text(
                             text = "${controller.history.size} 个录像",
@@ -636,8 +663,10 @@ fun RoomDetailScreen(
                                 )
                             }
                         } else {
-                            // 不用自定义 key：同用户发同样内容时 hash 会重复，LazyColumn 会直接崩
-                            items(controller.danmus.take(80)) { dm -> DanmuRow(dm) }
+                            // key 用 DanmuMessage.id（pushDanmu 自增序号，永远唯一）；带 key 才能让 animateItem 做位移动画
+                            items(controller.danmus.take(80), key = { it.id }) { dm ->
+                                DanmuRow(dm, modifier = Modifier.animateItem())
+                            }
                         }
                     } else {
                         if (controller.historyLoading && controller.history.isEmpty()) {
@@ -1286,11 +1315,11 @@ private fun SubTab(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun DanmuRow(dm: DanmuMessage) {
+private fun DanmuRow(dm: DanmuMessage, modifier: Modifier = Modifier) {
     val colors = MiuixTheme.colorScheme
     val accent = if (dm.isHighlight) colors.error else colors.primary
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(

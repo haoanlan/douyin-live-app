@@ -58,3 +58,6 @@ fun lerpColors(start: Colors, stop: Colors, fraction: Float): Colors = start.cop
     sliderKeyPointForeground = lerp(start.sliderKeyPointForeground, stop.sliderKeyPointForeground, fraction),
     sliderBackground = lerp(start.sliderBackground, stop.sliderBackground, fraction),
 )
+
+/** 目标主题色（不是过渡中的颜色）：给那些自己会做颜色过渡的组件用，避免追一个还在变的颜色导致慢半拍 */
+val LocalTargetColors = androidx.compose.runtime.compositionLocalOf<Colors?> { null }

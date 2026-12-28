@@ -279,10 +279,17 @@ fun MineContent(
                             val status = controller.serverStatus[p.id]
                             val interaction = remember { MutableInteractionSource() }
                             val pressed by interaction.collectIsPressedAsState()
-                            val rowBg by animateColorAsState(
-                                targetValue = if (pressed) colors.primary.copy(alpha = 0.08f) else colors.surfaceContainer,
+                            // 只对“按下进度”做动画，底色直接跟主题色走。
+                            // 原来对整条颜色做 animateColorAsState：主题渐变时它在追一个每帧都在变的目标 → 卡片颜色慢半拍还发花
+                            val pressFrac by animateFloatAsState(
+                                targetValue = if (pressed) 1f else 0f,
                                 animationSpec = tween(120),
-                                label = "serverRowBg",
+                                label = "serverRowPress",
+                            )
+                            val rowBg = androidx.compose.ui.graphics.lerp(
+                                colors.surfaceContainer,
+                                colors.primary.copy(alpha = 0.08f),
+                                pressFrac,
                             )
                             Box(
                                 modifier = Modifier

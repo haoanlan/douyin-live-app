@@ -38,6 +38,7 @@ import com.haoanlan.douyinlive.ui.RoomDetailScreen
 import com.haoanlan.douyinlive.ui.RoomSettingsScreen
 import com.haoanlan.douyinlive.ui.ToolScreen
 import com.haoanlan.douyinlive.ui.TextPreviewScreen
+import com.haoanlan.douyinlive.ui.theme.LocalTargetColors
 import com.haoanlan.douyinlive.ui.theme.lerpColors
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -46,7 +47,7 @@ import top.yukonga.miuix.kmp.theme.ThemeController
 @Composable
 fun AppRoot() {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val controller = remember { AppController(context.applicationContext as android.app.Application) }
+    val controller = remember { AppController.get(context.applicationContext as android.app.Application) }
     val systemDark = isSystemInDarkTheme()
     val dark = when (controller.themeMode) {
         "dark" -> true
@@ -79,6 +80,9 @@ fun AppRoot() {
         lerpColors(lightColors, darkColors, fraction)
     }
 
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalTargetColors provides if (dark) darkColors else lightColors,
+    ) {
     MiuixTheme(colors = colors) {
         var route by rememberSaveable { mutableStateOf("home") }
         var tab by rememberSaveable { mutableStateOf(0) }
@@ -198,6 +202,7 @@ fun AppRoot() {
                 }
             }
         }
+    }
     }
 }
 

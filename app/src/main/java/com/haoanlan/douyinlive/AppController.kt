@@ -51,6 +51,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class AppController(private val app: Application) {
+    companion object {
+        @Volatile private var instance: AppController? = null
+
+        /** 全局单例：旋转屏幕 / Activity 重建时沿用同一个控制器，状态不丢（否则重建后详情页是空的） */
+        fun get(app: Application): AppController =
+            instance ?: synchronized(this) { instance ?: AppController(app).also { instance = it } }
+    }
+
     private val prefs = app.getSharedPreferences("douyinlive", Context.MODE_PRIVATE)
 
     /** live-info 缓存（按 channelId），只在首屏/手动刷新更新，避免轮询把开播状态和封面冲掉 */
@@ -364,10 +372,13 @@ class AppController(private val app: Application) {
     var danmuTick by mutableStateOf(0)
         private set
     var danmuConnected by mutableStateOf(false)
+    var danmuRetries by mutableStateOf(0)
+    private var danmuSeq = 0L
 
     fun pushDanmu(msg: DanmuMessage) {
+        val stamped = if (msg.id != 0L) msg else msg.copy(id = ++danmuSeq)
         val next = ArrayList<DanmuMessage>(danmus.size + 1)
-        next.add(msg)
+        next.add(stamped)
         next.addAll(danmus.take(149))
         danmus = next
         danmuTick++
@@ -375,6 +386,7 @@ class AppController(private val app: Application) {
 
     fun clearDanmus() {
         danmus = emptyList()
+        danmuRetries = 0
     }
 
     init {

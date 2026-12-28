@@ -14,6 +14,8 @@ class SseConnection(
     private val url: String,
     private val onEvent: (String) -> Unit,
     private val onConnected: (Boolean) -> Unit = {},
+    /** 第几次连续重试（1 开始）。>=3 时界面给“点击重试” */
+    private val onRetrying: (Int) -> Unit = {},
     private val authKey: String = "",
 ) {
     private val client = InsecureTls.builder()
@@ -67,6 +69,7 @@ class SseConnection(
                 if (closed) break
                 val waitSec = (1 shl minOf(attempt + 1, 5)).coerceIn(2, 30)
                 attempt = minOf(attempt + 1, 5)
+                onRetrying(attempt)
                 delay(waitSec * 1000L)
             }
         }

@@ -85,6 +85,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import java.util.Locale
 import com.haoanlan.douyinlive.AppController
+import com.haoanlan.douyinlive.ui.theme.LocalTargetColors
 import com.composables.icons.tabler.outline.R as TablerOutline
 import com.haoanlan.douyinlive.data.RecorderItem
 import kotlinx.coroutines.delay
@@ -121,6 +122,7 @@ fun HomeScreen(
     onOpenPage: (String) -> Unit = {},
 ) {
     val colors = MiuixTheme.colorScheme
+    val targetColors = LocalTargetColors.current
     val backdrop = rememberLayerBackdrop()
     val pagerState = rememberPagerState(initialPage = initialTab, pageCount = { 5 })
     val roomsState = rememberLazyGridState()
@@ -193,6 +195,12 @@ fun HomeScreen(
                 },
                 backdrop = backdrop,
                 shadow = null,
+                // 底栏自己会对图标/文字颜色做 animateColorAsState；喂“过渡中的颜色”会让它追一个还在变的目标 → 慢半拍。
+                // 这里直接喂目标主题的文字色，让它自己平滑过渡一次。
+                selectedColor = (targetColors ?: colors).let {
+                    if (MiuixTheme.isDynamicColor) it.primary else it.onBackground
+                },
+                unselectedColor = (targetColors ?: colors).onBackground,
                 indicatorColor = colors.primary.copy(alpha = 0.12f),
                 indicatorPressedColor = colors.primary.copy(alpha = 0.20f),
                 modifier = Modifier

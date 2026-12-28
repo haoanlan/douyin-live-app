@@ -195,6 +195,8 @@ data class DanmuMessage(
     val text: String,
     val isHighlight: Boolean = false,
     val badge: String? = null,
+    /** 唯一序号（pushDanmu 里自增）。列表 key 用这个，不能用内容哈希：同一个人刷同一句话会重复 key 崩溃 */
+    val id: Long = 0,
 ) {
     val isGift get() = badge == "礼物"
 }
