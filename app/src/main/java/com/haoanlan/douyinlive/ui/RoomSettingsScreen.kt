@@ -1,8 +1,6 @@
 package com.haoanlan.douyinlive.ui
 
 import android.widget.Toast
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,7 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -111,14 +108,6 @@ fun RoomSettingsScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val listState = rememberLazyListState()
-    val showTopFade by remember {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 }
-    }
-    val topFadeAlpha by animateFloatAsState(
-        targetValue = if (showTopFade) 1f else 0f,
-        animationSpec = tween(180),
-        label = "roomSettingsTopFade",
-    )
     val backIcon = MiuixIcons.Symbol.ChevronBackward.toImageVector()
     val room = controller.rooms.firstOrNull { it.id == roomId }
 
@@ -289,8 +278,7 @@ fun RoomSettingsScreen(
                                 brush = Brush.verticalGradient(
                                     listOf(colors.surface, colors.surface.copy(alpha = 0f))
                                 ),
-                                size = Size(size.width, 26.dp.toPx()),
-                                alpha = topFadeAlpha,
+                                size = Size(size.width, 44.dp.toPx()),
                             )
                         },
                     state = listState,
