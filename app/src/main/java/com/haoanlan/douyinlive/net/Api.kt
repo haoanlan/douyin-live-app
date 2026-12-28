@@ -147,13 +147,13 @@ object Api {
     fun listRooms(fetchLiveInfo: Boolean = false): List<RecorderItem> {
         val items = LinkedHashMap<String, RecorderItem>()
         // 翻页期间固定服务器与密钥：中途切服不会把两台服务器的房间混成一份
-        val base = baseUrl
-        val key = passkey
+        val pinnedBase = baseUrl
+        val pinnedKey = passkey
         var page = 1
         while (page <= 50) {
             val raw = request(
                 "GET", "/recorder/list", mapOf("page" to page.toString(), "pageSize" to "100"),
-                baseOverride = base, keyOverride = key,
+                baseOverride = pinnedBase, keyOverride = pinnedKey,
             )
             val payload = unwrap(raw)
             val rows: JSONArray
