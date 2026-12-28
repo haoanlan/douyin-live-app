@@ -56,6 +56,9 @@ class AppController(private val app: Application) {
     /** live-info 缓存（按 channelId），只在首屏/手动刷新更新，避免轮询把开播状态和封面冲掉 */
     private var liveCache: Map<String, JSONObject> = emptyMap()
 
+    /** 服务器代次：每次清空服务器数据自增，跨 await 的旧响应靠它丢弃，避免写回新服务器 */
+    private var serverEpoch = 0
+
     /** 开播状态防抖：连续若干次明确 false 才把「直播中」降级，避免来回横跳 */
     private val liveFalseStreak = HashMap<String, Int>()
 
@@ -165,14 +168,12 @@ class AppController(private val app: Application) {
 
     suspend fun prefetchRoomSettings(id: String) {
         if (roomSettingsCache.containsKey(id)) return
+        val epoch = serverEpoch
         try {
             val cfg = withContext(Dispatchers.IO) { Api.getRecorderConfig(id) }
-            if (cfg.length() > 0) {
+            // 只写按 id 索引的缓存：绝不改全局 settingsConfig，否则快速切换房间时 A 的配置会填进 B 的设置页
+            if (cfg.length() > 0 && epoch == serverEpoch) {
                 roomSettingsCache = roomSettingsCache + (id to cfg)
-                settingsRoomId = id
-                settingsConfig = JSONObject(cfg.toString())
-                settingsGlobal = toolConfigCache?.optJSONObject("recorder") ?: settingsGlobal
-                settingsLoading = false
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -252,6 +253,7 @@ class AppController(private val app: Application) {
         private set
 
     suspend fun loadSettingsConfig(id: String) {
+        val epoch = serverEpoch
         settingsError = null
         settingsSaved = false
         settingsRoomId = id
@@ -272,6 +274,8 @@ class AppController(private val app: Application) {
             val cfg = cachedRoom?.let { JSONObject(it.toString()) } ?: withContext(Dispatchers.IO) {
                 JSONObject(Api.getRecorderConfig(id).toString())
             }
+            // 已被另一个房间/另一台服务器接管时丢弃旧响应
+            if (epoch != serverEpoch || settingsRoomId != id) return
             settingsConfig = cfg
             if (roomSettingsCache[id] == null) roomSettingsCache = roomSettingsCache + (id to JSONObject(cfg.toString()))
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -279,11 +283,12 @@ class AppController(private val app: Application) {
  } catch (e: Exception) {
             if (isAuthError(e)) logout() else settingsError = e.message ?: "加载设置失败"
         } finally {
-            settingsLoading = false
+            if (settingsRoomId == id) settingsLoading = false
         }
     }
 
     suspend fun saveSettingsConfig(id: String, patch: JSONObject): Boolean {
+        val epoch = serverEpoch
         settingsSaving = true
         settingsError = null
         try {
@@ -298,10 +303,11 @@ class AppController(private val app: Application) {
                 Api.putRecorder(id, current)
                 current
             }
+            if (epoch != serverEpoch) return false
             roomSettingsCache = roomSettingsCache + (id to JSONObject(saved.toString()))
             settingsSaved = true
             refreshRooms(false, silent = true)
-            settingsConfig = JSONObject(saved.toString())
+            if (settingsRoomId == id) settingsConfig = JSONObject(saved.toString())
             settingsGlobal = toolConfigCache?.optJSONObject("recorder") ?: settingsGlobal
             return true
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -316,6 +322,7 @@ class AppController(private val app: Application) {
 
     /** 单项设置立即生效：GET 完整配置 → 合并 patch → PUT 回去（不打断页面，不回 loading） */
     suspend fun patchSettingsConfig(id: String, patch: JSONObject): Boolean {
+        val epoch = serverEpoch
         settingsError = null
         try {
             val updated = withContext(Dispatchers.IO) {
@@ -329,7 +336,8 @@ class AppController(private val app: Application) {
                 Api.putRecorder(id, current)
                 current
             }
-            settingsConfig = updated
+            if (epoch != serverEpoch) return false
+            if (settingsRoomId == id) settingsConfig = updated
             roomSettingsCache = roomSettingsCache + (id to JSONObject(updated.toString()))
             refreshRooms(false, silent = true)
             return true
@@ -457,6 +465,11 @@ class AppController(private val app: Application) {
             passkey = key
             version = v.take(60)
             loggedIn = true
+            // 换成（或重新连上）服务器后，上一台的房间/队列/预设/目录缓存全部作废，重新拉首屏
+            clearServerData()
+            lastPingAt = 0
+            refreshRooms(true)
+            warmToolCaches()
             null
         } catch (e: kotlinx.coroutines.CancellationException) {
      throw e
@@ -468,6 +481,7 @@ class AppController(private val app: Application) {
     }
 
     private fun clearServerData() {
+        serverEpoch += 1
         rooms = emptyList()
         roomsLoaded = false
         history = emptyList()
@@ -604,16 +618,18 @@ class AppController(private val app: Application) {
     }
 
     suspend fun loadGlobalConfig() {
+        val epoch = serverEpoch
         globalConfigLoading = true
         globalConfigError = null
         try {
-            globalConfig = withContext(Dispatchers.IO) { Api.getConfig() }
+            val cfg = withContext(Dispatchers.IO) { Api.getConfig() }
+            if (epoch == serverEpoch) globalConfig = cfg
         } catch (e: kotlinx.coroutines.CancellationException) {
      throw e
  } catch (e: Exception) {
             if (isAuthError(e)) logout() else globalConfigError = e.message ?: "读取配置失败"
         } finally {
-            globalConfigLoading = false
+            if (epoch == serverEpoch) globalConfigLoading = false
         }
     }
 
@@ -674,15 +690,19 @@ class AppController(private val app: Application) {
     private var listErrorStreak = 0
 
     suspend fun refreshRooms(fetchLive: Boolean, silent: Boolean = false) {
+        val epoch = serverEpoch
         if (!silent) {
             refreshing = true
             listError = null
         }
         try {
             val list = withContext(Dispatchers.IO) { Api.listRooms(false) }
+            if (epoch != serverEpoch) return
             if (fetchLive) {
                 try {
-                    liveCache = withContext(Dispatchers.IO) { Api.liveInfo(list.map { it.id }) }
+                    val live = withContext(Dispatchers.IO) { Api.liveInfo(list.map { it.id }) }
+                    if (epoch != serverEpoch) return
+                    liveCache = live
                 } catch (_: Exception) {
                 }
             }
@@ -694,13 +714,15 @@ class AppController(private val app: Application) {
             // 首页/我的页的实时状态：队列任务数 + 服务器磁盘
             try {
                 val disk = withContext(Dispatchers.IO) { Api.diskSpace() }
-                if (disk != null) diskSpace = disk
+                if (disk != null && epoch == serverEpoch) diskSpace = disk
             } catch (_: Exception) {
             }
             try {
                 val list2 = withContext(Dispatchers.IO) { Api.listTasks() }
-                tasks = sortTasks(list2)
-                tasksLoaded = true
+                if (epoch == serverEpoch) {
+                    tasks = sortTasks(list2)
+                    tasksLoaded = true
+                }
             } catch (_: Exception) {
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -762,6 +784,7 @@ class AppController(private val app: Application) {
 
     suspend fun loadDetail(id: String, channelId: String, providerId: String) {
         val token = ++detailLoadToken
+        val epoch = serverEpoch
         // 进了新房间立刻清掉上一个房间的共享状态，避免详情页先闪一下旧数据
         history = emptyList()
         historyLoading = true
@@ -778,7 +801,7 @@ class AppController(private val app: Application) {
             } catch (e: Exception) {
                 null
             }
-            if (token != detailLoadToken) return
+            if (token != detailLoadToken || epoch != serverEpoch) return
             autoRecord = auto
             val hist = try {
                 withContext(Dispatchers.IO) { Api.recordHistory(channelId, providerId) }
@@ -787,10 +810,10 @@ class AppController(private val app: Application) {
             } catch (e: Exception) {
                 emptyList()
             }
-            if (token != detailLoadToken) return
+            if (token != detailLoadToken || epoch != serverEpoch) return
             history = hist
         } finally {
-            if (token == detailLoadToken) {
+            if (token == detailLoadToken && epoch == serverEpoch) {
                 detailBusy = false
                 historyLoading = false
             }
@@ -909,9 +932,11 @@ class AppController(private val app: Application) {
         )
 
     suspend fun refreshTasks(silent: Boolean = true) {
+        val epoch = serverEpoch
         if (!silent) tasksError = null
         try {
             val list = withContext(Dispatchers.IO) { Api.listTasks() }
+            if (epoch != serverEpoch) return
             tasks = sortTasks(list)
             tasksLoaded = true
             tasksError = null
@@ -960,12 +985,14 @@ class AppController(private val app: Application) {
     // ---------------- 文件 ----------------
 
     suspend fun loadFiles(path: String?) {
+        val epoch = serverEpoch
         filesLoading = true
         filesError = null
         filesQuery = ""
         selectedPaths = emptySet()
         try {
             val listing = withContext(Dispatchers.IO) { Api.listFiles(path) }
+            if (epoch != serverEpoch) return
             dirCache[path] = listing
             fileListing = listing
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -973,15 +1000,17 @@ class AppController(private val app: Application) {
  } catch (e: Exception) {
             if (isAuthError(e)) logout() else filesError = e.message ?: "加载文件失败"
         } finally {
-            filesLoading = false
+            if (epoch == serverEpoch) filesLoading = false
         }
     }
 
     suspend fun refreshFiles() {
+        val epoch = serverEpoch
         val path = fileListing?.currentPath
         val keepSelect = filesSelectMode
         try {
             val listing = withContext(Dispatchers.IO) { Api.listFiles(path) }
+            if (epoch != serverEpoch) return
             dirCache[path] = listing
             fileListing = listing
             filesError = null

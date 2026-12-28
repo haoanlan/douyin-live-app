@@ -70,7 +70,7 @@ object Api {
         }
         res.use {
             val text = it.body?.string().orEmpty()
-            if (it.code == 401 || it.code == 403) throw ApiException("密钥不正确或已失效")
+            if (it.code == 401) throw ApiException("密钥不正确或已失效")
             if (!it.isSuccessful) {
                 throw ApiException(httpErrorMessage(it.code, text))
             }
@@ -107,6 +107,7 @@ object Api {
             }
         }
         return when {
+            code == 403 -> "服务器拒绝访问（403）"
             t.isNotBlank() && t.length < 120 -> t
             code == 404 -> "接口不存在（404）"
             code >= 500 -> "服务器出错了（$code）"
@@ -133,7 +134,11 @@ object Api {
             connectTimeoutSeconds = 4,
         )?.toString()?.trim().orEmpty()
 
-    fun getConfig(): JSONObject = request("GET", "/config") as? JSONObject ?: JSONObject()
+    fun getConfig(): JSONObject {
+        val raw = request("GET", "/config")
+        // 非 JSON（登录页/反代错误页/截断响应）时不能当空配置返回，否则保存会把整份配置清空
+        return raw as? JSONObject ?: throw ApiException("服务器返回的配置格式不正确")
+    }
 
     fun putConfig(config: JSONObject) {
         request("POST", "/config", body = config)
@@ -141,9 +146,15 @@ object Api {
 
     fun listRooms(fetchLiveInfo: Boolean = false): List<RecorderItem> {
         val items = LinkedHashMap<String, RecorderItem>()
+        // 翻页期间固定服务器与密钥：中途切服不会把两台服务器的房间混成一份
+        val base = baseUrl
+        val key = passkey
         var page = 1
         while (page <= 50) {
-            val raw = request("GET", "/recorder/list", mapOf("page" to page.toString(), "pageSize" to "100"))
+            val raw = request(
+                "GET", "/recorder/list", mapOf("page" to page.toString(), "pageSize" to "100"),
+                baseOverride = base, keyOverride = key,
+            )
             val payload = unwrap(raw)
             val rows: JSONArray
             var total = -1

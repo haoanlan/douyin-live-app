@@ -3,6 +3,7 @@ package com.haoanlan.douyinlive
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -77,17 +78,19 @@ fun AppRoot() {
     MiuixTheme(colors = colors) {
         var route by rememberSaveable { mutableStateOf("home") }
         var tab by rememberSaveable { mutableStateOf(0) }
+        // 直播间设置叠在详情页之上（不换 route），详情页保持存活：视频不黑屏、往期列表和弹幕不重来
+        var settingsId by rememberSaveable { mutableStateOf<String?>(null) }
         val overlay = when {
             !controller.loggedIn -> "login"
             controller.playerUrl != null -> "player"
             controller.textPreviewTitle != null -> "textpreview"
             else -> null
         }
-        BackHandler(enabled = overlay != null || route != "home") {
+        BackHandler(enabled = overlay != null || settingsId != null || route != "home") {
             when {
                 controller.playerUrl != null -> controller.closePlayer()
                 controller.textPreviewTitle != null -> controller.closeTextPreview()
-                route.startsWith("roomsettings:") -> route = "detail:" + route.removePrefix("roomsettings:")
+                settingsId != null -> settingsId = null
                 route != "home" -> route = "home"
             }
         }
@@ -119,12 +122,29 @@ fun AppRoot() {
                     current == "textpreview" -> TextPreviewScreen(controller)
                     current.startsWith("detail:") -> {
                         val id = current.removePrefix("detail:")
-                        RoomDetailScreen(
-                            controller,
-                            roomId = id,
-                            onBack = { route = "home" },
-                            onOpenSettings = { rid -> route = "roomsettings:$rid" },
-                        )
+                        Box(Modifier.fillMaxSize()) {
+                            RoomDetailScreen(
+                                controller,
+                                roomId = id,
+                                onBack = { route = "home" },
+                                onOpenSettings = { rid -> settingsId = rid },
+                            )
+                            AnimatedVisibility(
+                                visible = settingsId == id,
+                                enter = slideInHorizontally(tween(280)) { it } + fadeIn(tween(160)),
+                                exit = slideOutHorizontally(tween(280)) { it } + fadeOut(tween(160)),
+                            ) {
+                                RoomSettingsScreen(
+                                    controller,
+                                    roomId = id,
+                                    onBack = { settingsId = null },
+                                    onDeleted = {
+                                        settingsId = null
+                                        route = "home"
+                                    },
+                                )
+                            }
+                        }
                     }
                     current.startsWith("tool:") -> {
                         val key = current.removePrefix("tool:")

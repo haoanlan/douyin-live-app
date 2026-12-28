@@ -111,9 +111,16 @@ fun RoomSettingsScreen(
     val backIcon = MiuixIcons.Symbol.ChevronBackward.toImageVector()
     val room = controller.rooms.firstOrNull { it.id == roomId }
 
-    // 详情页已预取过这个直播间的配置 → 直接同步渲染，不再闪“正在加载设置”
-    val pre = if (controller.settingsRoomId == roomId) controller.settingsConfig else null
-    val init = remember(roomId) { buildRoomSettingsInit(pre, controller.settingsGlobal, room?.providerId ?: "") }
+    // 预取的按 id 缓存 → 同步渲染；全局 settingsConfig 只在属于本房间时才当快照用
+    val pre = controller.roomSettingsCache[roomId]
+        ?: if (controller.settingsRoomId == roomId) controller.settingsConfig else null
+    val init = remember(roomId) {
+        buildRoomSettingsInit(
+            pre,
+            controller.toolConfigCache?.optJSONObject("recorder") ?: controller.settingsGlobal,
+            room?.providerId ?: "",
+        )
+    }
     var loaded by remember { mutableStateOf(pre != null) }
     var remarks by remember { mutableStateOf(init.remarks) }
     var remarksSaved by remember { mutableStateOf(init.remarks) }
@@ -152,6 +159,8 @@ fun RoomSettingsScreen(
     LaunchedEffect(controller.settingsConfig) {
         val c = controller.settingsConfig ?: return@LaunchedEffect
         if (loaded) return@LaunchedEffect
+        // 只接本房间的配置，另一间房/另一台服务器的配置不填进来
+        if (controller.settingsRoomId != roomId) return@LaunchedEffect
         val i = buildRoomSettingsInit(c, controller.settingsGlobal, room?.providerId ?: "")
         remarks = i.remarks
         remarksSaved = i.remarks
@@ -185,7 +194,8 @@ fun RoomSettingsScreen(
     /** 修改「跟随全局」字段时同时写入 noGlobalFollowFields，否则后端仍读全局值，改了不生效 */
     fun patchGlobal(field: String, value: Any?, revert: () -> Unit) {
         if (pending) return
-        val ngArr = controller.settingsConfig?.optJSONArray("noGlobalFollowFields")
+        val ngArr = (controller.roomSettingsCache[roomId]
+            ?: controller.settingsConfig)?.optJSONArray("noGlobalFollowFields")
         val set = LinkedHashSet<String>()
         if (ngArr != null) {
             for (i in 0 until ngArr.length()) {

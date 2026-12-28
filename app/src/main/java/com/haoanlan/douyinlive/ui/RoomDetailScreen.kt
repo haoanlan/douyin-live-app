@@ -1,6 +1,9 @@
 package com.haoanlan.douyinlive.ui
 
 import android.widget.Toast
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.activity.compose.BackHandler
 import android.app.Activity
 import android.app.PictureInPictureParams
@@ -66,6 +69,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -137,7 +141,6 @@ fun RoomDetailScreen(
     val context = LocalContext.current
     val backIcon = MiuixIcons.Symbol.ChevronBackward.toImageVector()
     val room = controller.rooms.firstOrNull { it.id == roomId }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var tab by remember { mutableIntStateOf(0) }
     var userPickedTab by remember { mutableStateOf(false) }
     var streamUrl by remember { mutableStateOf<String?>(null) }
@@ -149,6 +152,7 @@ fun RoomDetailScreen(
     var fullscreen by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var videoAspect by remember { mutableStateOf(1f) }
+    var aspectKnown by remember { mutableStateOf(false) }
     var paused by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
     var downloadingId by remember { mutableStateOf<Long?>(null) }
@@ -166,12 +170,6 @@ fun RoomDetailScreen(
             controller.refreshRooms(false, silent = true)
         }
         controller.prefetchRoomSettings(roomId)
-    }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(1000)
-            now = System.currentTimeMillis()
-        }
     }
     LaunchedEffect(roomId) {
         while (true) {
@@ -245,7 +243,7 @@ fun RoomDetailScreen(
             exo?.prepare()
         }
     }
-    LaunchedEffect(streamUrl) { paused = false; controlsVisible = true }
+    LaunchedEffect(streamUrl) { paused = false; controlsVisible = true; aspectKnown = false }
     LaunchedEffect(controller.actionError) {
         val err = controller.actionError
         if (err != null) {
@@ -269,9 +267,11 @@ fun RoomDetailScreen(
         exo?.volume = 1f
         if (exo != null) exo.playWhenReady = !paused
     }
-    LaunchedEffect(fullscreen, videoAspect) {
+    LaunchedEffect(fullscreen, videoAspect, aspectKnown) {
         val act = context as? Activity
         if (act != null) {
+            // 还不知道真实宽高时别先转横屏，等 onVideoSize 给出方向
+            if (fullscreen && !aspectKnown) return@LaunchedEffect
             act.requestedOrientation = if (fullscreen) {
                 // 横屏直播（宽>=高）转横屏；竖屏直播保持竖屏
                 if (videoAspect >= 0.95f) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
@@ -279,6 +279,22 @@ fun RoomDetailScreen(
             } else {
                 ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
+        }
+    }
+    // 全屏时隐藏系统栏，退出时恢复
+    DisposableEffect(fullscreen) {
+        val window = (context as? Activity)?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        if (controller != null) {
+            if (fullscreen) {
+                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        onDispose {
+            if (fullscreen) controller?.show(WindowInsetsCompat.Type.systemBars())
         }
     }
     DisposableEffect(Unit) {
@@ -406,7 +422,6 @@ fun RoomDetailScreen(
             // ---- 固定的播放区 ----
             PlayerBox(
                 room = room,
-                now = now,
                 exo = exo,
                 streamUrl = streamUrl,
                 loading = streamLoading,
@@ -428,7 +443,12 @@ fun RoomDetailScreen(
                         .aspectRatio(16f / 9f)
                         .clip(RoundedCornerShape(16.dp))
                 },
-                onVideoSize = { w, h -> if (w > 0 && h > 0) videoAspect = w.toFloat() / h.toFloat() },
+                onVideoSize = { w, h ->
+                    if (w > 0 && h > 0) {
+                        videoAspect = w.toFloat() / h.toFloat()
+                        aspectKnown = true
+                    }
+                },
                 onRetry = { reconnectTick++ },
                 onToggleAudioOnly = { audioOnly = !audioOnly },
                 onToggleDanmu = { danmuOverlay = !danmuOverlay },
@@ -698,7 +718,6 @@ fun RoomDetailScreen(
 @Composable
 private fun PlayerBox(
     room: RecorderItem,
-    now: Long,
     exo: ExoPlayer?,
     streamUrl: String?,
     loading: Boolean,
@@ -724,6 +743,8 @@ private fun PlayerBox(
 ) {
     val live = room.living || room.isRecording
     val showCover = !live && streamUrl == null && vodTitle == null
+    // AndroidView 的 factory 只跑一次，用它读最新暂停状态
+    val pausedNow = rememberUpdatedState(paused)
     val edgeTop = if (fullscreen) WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 10.dp else 10.dp
     val edgeBottom = if (fullscreen) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 12.dp else 12.dp
     // 回放进度：轮询位置/时长，拖动时暂停回写位置
@@ -800,8 +821,8 @@ private fun PlayerBox(
                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                         player = exo
                     }.also {
-                        // 画面容器就绪后再开播，避免先出声音后出画面
-                        exo.playWhenReady = true
+                        // 画面容器就绪后再开播，避免先出声音后出画面；但别把用户按的暂停顶掉
+                        exo.playWhenReady = !pausedNow.value
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
@@ -812,7 +833,7 @@ private fun PlayerBox(
                 Box(modifier = Modifier.fillMaxSize().background(Color(0xFF16171A)))
             }
         } else if (exo != null && audioOnly) {
-            LaunchedEffect(exo, audioOnly) { exo.playWhenReady = true }
+            LaunchedEffect(exo, audioOnly) { exo.playWhenReady = !pausedNow.value }
         }
         if (audioOnly && exo != null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -927,12 +948,16 @@ private fun PlayerBox(
                                 ),
                         )
                         Spacer(Modifier.width(5.dp))
-                        Text(
-                            text = if (room.isRecording) recordTimerText(room, now) else room.statusLabel,
-                            fontSize = if (room.isRecording) 13.sp else 11.sp,
-                            fontWeight = if (room.isRecording) FontWeight.Bold else FontWeight.Medium,
-                            color = Color.White,
-                        )
+                        if (room.isRecording) {
+                            RecordTimerText(room)
+                        } else {
+                            Text(
+                                text = room.statusLabel,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White,
+                            )
+                        }
                     }
                     Spacer(Modifier.weight(1f))
                 }
@@ -1515,6 +1540,25 @@ private fun SecondaryAction(
             Text(text = label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         }
     }
+}
+
+/** 录制计时单独成一块：只有它按 1/4 秒重组，不带着整页每秒重组 */
+@Composable
+private fun RecordTimerText(room: RecorderItem) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(room.id, room.recordStartTimeMs) {
+        now = System.currentTimeMillis()
+        while (true) {
+            delay(200)
+            now = System.currentTimeMillis()
+        }
+    }
+    Text(
+        text = recordTimerText(room, now),
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Bold,
+        color = Color.White,
+    )
 }
 
 private fun recordTimerText(room: RecorderItem, nowMs: Long): String {
