@@ -446,6 +446,8 @@ private fun RoomsContent(
             val pad12 = baselinePad(d12)
             val padCol = baselinePad(d10) // 底行“共 N GB”与数字底边对齐
             val padRing = with(density) { baseB.toDp() } // 环底边 = 数字字形底边
+            // LazyGrid 的 item 里平铺多个子节点是叠着画的（不是竖排）——必须包一层 Column，不然告警文字会压在卡片标题行上
+            Column(modifier = Modifier.fillMaxWidth()) {
             Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
                 Column(
                     modifier = Modifier
@@ -577,6 +579,7 @@ private fun RoomsContent(
                     color = Color(0xFFEF4444),
                     modifier = Modifier.padding(start = 4.dp, top = 6.dp),
                 )
+            }
             }
         }
         if (controller.listError != null) {
