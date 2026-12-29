@@ -46,62 +46,9 @@ import com.haoanlan.douyinlive.net.restartTask
 import com.haoanlan.douyinlive.net.startTask
 import com.haoanlan.douyinlive.net.videoPresets
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-/** 目录缓存：带抓取时间（TTL）与递增序号（乱序返回时旧的不能覆盖新的） */
-class DirCache {
-    data class Entry(val listing: ServerFileListing, val fetchedAt: Long, val seq: Long)
-
-    private val map = java.util.concurrent.ConcurrentHashMap<String, Entry>()
-    private val seqCounter = java.util.concurrent.atomic.AtomicLong(0)
-
-    fun nextSeq(): Long = seqCounter.incrementAndGet()
-
-    operator fun get(path: String?): ServerFileListing? = map[key(path)]?.listing
-
-    /** 兼容写法：直接赋值（自动带当前时间和递增序号） */
-    operator fun set(path: String?, listing: ServerFileListing) {
-        put(path, listing, nextSeq())
-    }
-
-    fun entry(path: String?): Entry? = map[key(path)]
-
-    /** 只接受序号更新的写入 */
-    fun put(path: String?, listing: ServerFileListing, seq: Long) {
-        val k = key(path)
-        map.merge(k, Entry(listing, System.currentTimeMillis(), seq)) { old, new ->
-            if (new.seq >= old.seq) new else old
-        }
-    }
-
-    fun isFresh(path: String?, ttlMs: Long = TTL_MS): Boolean {
-        val e = entry(path) ?: return false
-        return System.currentTimeMillis() - e.fetchedAt <= ttlMs
-    }
-
-    fun invalidate(path: String?) { map.remove(key(path)) }
-    fun clear() { map.clear() }
-
-    companion object {
-        const val TTL_MS = 15_000L
-        fun key(p: String?): String = p ?: "\u0000root"
-    }
-}
-
-/** 文件页的单一视图状态：界面只读这一个快照，不再自己拼 pending/listing/loading */
-sealed interface FilesView {
-    val path: String?
-    data class Loading(override val path: String?) : FilesView
-    data class Ready(override val path: String?, val listing: ServerFileListing) : FilesView
-    data class Failed(override val path: String?) : FilesView
-}
 
 class AppController(private val app: Application) {
     companion object {
@@ -173,8 +120,8 @@ class AppController(private val app: Application) {
     /** 直播间设置缓存：进直播间详情时预取，打开设置页直接用 */
     var roomSettingsCache by mutableStateOf<Map<String, JSONObject>>(emptyMap())
         private set
-    /** 文件/目录缓存（null = 根目录），带 TTL 与写入序号；文件页、文件选择器共用 */
-    val dirCache = DirCache()
+    /** 文件选择器目录缓存（null = 根目录），避免每次打开都闪“正在读取” */
+    val dirCache = mutableMapOf<String?, com.haoanlan.douyinlive.data.ServerFileListing>()
 
     private var warmingCaches = false
 
@@ -293,15 +240,10 @@ class AppController(private val app: Application) {
         private set
 
     // ---- 文件 ----
-    /** 文件页唯一视图状态（加载中 / 已就绪 / 失败），界面只读它 */
-    var filesView by mutableStateOf<FilesView>(FilesView.Loading(null))
+    var fileListing by mutableStateOf<ServerFileListing?>(null)
         private set
-    val fileListing: ServerFileListing?
-        get() = (filesView as? FilesView.Ready)?.listing
-    val filesLoading: Boolean
-        get() = filesView is FilesView.Loading
-    /** 根目录前缀：加载中显示相对路径用 */
-    private var filesRootPath: String? = null
+    var filesLoading by mutableStateOf(false)
+        private set
     var filesError by mutableStateOf<String?>(null)
     var filesSelectMode by mutableStateOf(false)
     var selectedPaths by mutableStateOf<Set<String>>(emptySet())
@@ -540,12 +482,8 @@ class AppController(private val app: Application) {
         filesScrollIndex = 0
         filesScrollOffset = 0
         dirCache.clear()
-        dirFetches.values.forEach { it.cancel() }
-        dirFetches.clear()
-        prefetchJob?.cancel()
-        filesNavToken += 1
-        filesView = FilesView.Loading(null)
-        filesRootPath = null
+        fileListing = null
+        filesLoading = false
         filesError = null
         filesQuery = ""
         diskSpace = null
@@ -1054,126 +992,41 @@ class AppController(private val app: Application) {
 
     // ---------------- 文件 ----------------
 
-    /** 每次导航自增：只有最新一次 loadFiles 的结果能写 filesView */
-    private var filesNavToken = 0
-
-    /** 同一目录的 in-flight 请求合并（预取和手动点击共用同一次请求） */
-    private val dirFetches = java.util.concurrent.ConcurrentHashMap<String, Deferred<Pair<ServerFileListing, Long>>>()
-
-    private var prefetchJob: Job? = null
-
-    private fun fetchDir(path: String?): Deferred<Pair<ServerFileListing, Long>> {
-        val k = DirCache.key(path)
-        dirFetches[k]?.let { if (it.isActive) return it }
-        val seq = dirCache.nextSeq()
-        val d = bgScope.async(Dispatchers.IO) { Api.listFiles(path) to seq }
-        dirFetches[k] = d
-        d.invokeOnCompletion { dirFetches.remove(k, d) }
-        return d
-    }
-
-    /** 空闲 300ms 后只预取下一层（最多 12 个，并发 2），和点击共用 in-flight 请求 */
-    private fun schedulePrefetch(listing: ServerFileListing) {
-        prefetchJob?.cancel()
-        val dirs = listing.files.filter { it.isDirectory }.take(12).map { it.path }
-        if (dirs.isEmpty()) return
-        prefetchJob = bgScope.launch {
-            delay(300)
-            val sem = Semaphore(2)
-            coroutineScope {
-                for (dir in dirs) {
-                    launch {
-                        if (dirCache.isFresh(dir)) return@launch
-                        sem.acquire()
-                        try {
-                            if (!dirCache.isFresh(dir)) {
-                                val (child, seq) = fetchDir(dir).await()
-                                dirCache.put(dir, child, seq)
-                            }
-                        } catch (e: kotlinx.coroutines.CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                        } finally {
-                            sem.release()
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    /** 写操作（删除、导出、切片）后清缓存：文件列表/上级目录可能是旧数据 */
-    fun invalidateFileCaches() {
-        dirCache.clear()
-        prefetchJob?.cancel()
-    }
-
-    /** 加载中/失败时按 path 拼一个可读路径（根目录前缀来自最近一次 listing） */
-    fun filesDisplayPath(path: String?): String {
-        if (path.isNullOrBlank()) return "录制目录"
-        val root = filesRootPath ?: ""
-        val rel = if (root.isNotEmpty() && path.startsWith(root)) path.substring(root.length) else path
-        val parts = rel.split("/", "\\").filter { it.isNotBlank() }
-        return if (parts.isEmpty()) "录制目录" else "录制目录 / " + parts.joinToString(" / ")
-    }
-
     suspend fun loadFiles(path: String?) {
         val epoch = serverEpoch
+        filesLoading = true
         filesError = null
         filesQuery = ""
         selectedPaths = emptySet()
-        val token = ++filesNavToken
-        // 命中缓存：立刻出内容；缓存新鲜（TTL 内）就不再打网络，过期才后台刷新
-        val entry = dirCache.entry(path)
-        if (entry != null) {
-            filesView = FilesView.Ready(path, entry.listing)
-            filesRootPath = entry.listing.rootPath
-            if (dirCache.isFresh(path)) return
-        } else {
-            filesView = FilesView.Loading(path)
-        }
         try {
-            val (listing, seq) = fetchDir(path).await()
-            // 旧导航的响应直接丢：不接受乱序结果
-            if (epoch != serverEpoch || token != filesNavToken) return
-            dirCache.put(path, listing, seq)
-            filesRootPath = listing.rootPath
-            filesView = FilesView.Ready(path, listing)
-            filesError = null
-            schedulePrefetch(listing)
+            val listing = withContext(Dispatchers.IO) { Api.listFiles(path) }
+            if (epoch != serverEpoch) return
+            dirCache[path] = listing
+            fileListing = listing
         } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (isAuthError(e)) {
-                logout()
-            } else if (epoch == serverEpoch && token == filesNavToken) {
-                filesError = e.message ?: "加载文件失败"
-                if (filesView is FilesView.Loading) filesView = FilesView.Failed(path)
-            }
+     throw e
+ } catch (e: Exception) {
+            if (isAuthError(e)) logout() else filesError = e.message ?: "加载文件失败"
+        } finally {
+            if (epoch == serverEpoch) filesLoading = false
         }
     }
 
     suspend fun refreshFiles() {
         val epoch = serverEpoch
-        val cur = filesView
-        val path = cur.path
-        val token = ++filesNavToken
+        val path = fileListing?.currentPath
         val keepSelect = filesSelectMode
         try {
-            val (listing, seq) = fetchDir(path).await()
-            if (epoch != serverEpoch || token != filesNavToken) return
-            dirCache.put(path, listing, seq)
-            filesRootPath = listing.rootPath
-            filesView = FilesView.Ready(path, listing)
+            val listing = withContext(Dispatchers.IO) { Api.listFiles(path) }
+            if (epoch != serverEpoch) return
+            dirCache[path] = listing
+            fileListing = listing
             filesError = null
-            schedulePrefetch(listing)
             if (!keepSelect) selectedPaths = emptySet()
         } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (isAuthError(e)) logout() else if (epoch == serverEpoch && token == filesNavToken) {
-                filesError = e.message ?: "加载文件失败"
-            }
+     throw e
+ } catch (e: Exception) {
+            if (isAuthError(e)) logout() else filesError = e.message ?: "加载文件失败"
         }
     }
 
@@ -1193,9 +1046,6 @@ class AppController(private val app: Application) {
             }
         }
         selectedPaths = emptySet()
-        // 当前目录和上一级都可能变
-        dirCache.invalidate(filesView.path)
-        dirCache.invalidate((filesView as? FilesView.Ready)?.listing?.parentPath)
         refreshFiles()
         return failed
     }
