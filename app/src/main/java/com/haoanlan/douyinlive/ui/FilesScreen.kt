@@ -1,12 +1,11 @@
 package com.haoanlan.douyinlive.ui
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +35,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import com.haoanlan.douyinlive.AppController
+import com.haoanlan.douyinlive.FilesView
 import com.haoanlan.douyinlive.data.ServerFile
 import com.haoanlan.douyinlive.data.formatBytes
 import kotlinx.coroutines.launch
@@ -97,6 +98,19 @@ fun FilesContent(
     }
 
     val query = controller.filesQuery.trim()
+    val view = controller.filesView
+    val loading = view is FilesView.Loading
+    // 只有一份列表：切目录时对整块做一次淡入（不保留旧内容叠影）
+    val listAlpha = remember { Animatable(1f) }
+    var firstPath by remember { mutableStateOf(true) }
+    LaunchedEffect(view.path) {
+        if (firstPath) {
+            firstPath = false
+        } else {
+            listAlpha.snapTo(0f)
+            listAlpha.animateTo(1f, tween(220))
+        }
+    }
 
     val ptrState = rememberPullToRefreshState()
     val topInset = contentPadding.calculateTopPadding()
@@ -116,49 +130,46 @@ fun FilesContent(
         contentPadding = PaddingValues(top = topInset),
         modifier = Modifier.fillMaxSize(),
     ) {
-    AnimatedContent(
-        targetState = controller.fileListing,
-        contentKey = { it?.currentPath ?: "" },
-        transitionSpec = {
-            // 纯淡入淡出，不做位移
-            fadeIn(tween(200)) togetherWith fadeOut(tween(160))
-        },
-        label = "files-dir",
-        modifier = Modifier.fillMaxSize(),
-    ) { curListing ->
-        val pending = controller.filesPendingPath
+        val curListing = (view as? FilesView.Ready)?.listing
         val curFiles = (curListing?.files ?: emptyList()).filter { f ->
             query.isEmpty() || f.name.contains(query, ignoreCase = true)
         }.sortedWith(compareBy<ServerFile> { !it.isDirectory }.thenByDescending { it.mtimeMs })
     LazyColumn(
         modifier = Modifier
-            .fillMaxSize(),
+            .fillMaxSize()
+            .graphicsLayer { alpha = listAlpha.value },
         state = listState,
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            // 切目录读取中：路径行优先显示目标目录
-            val shownPath = if (pending != null) {
-                val root = curListing?.rootPath ?: ""
-                val rel = if (root.isNotEmpty() && pending.startsWith(root)) pending.substring(root.length) else pending
-                "录制目录" + rel.split("/", "\\").filter { it.isNotBlank() }.joinToString("") { " / $it" }
-            } else {
-                curListing?.displayPath ?: "录制目录"
+            val shownPath = when (view) {
+                is FilesView.Ready -> view.listing.displayPath ?: "录制目录"
+                is FilesView.Loading -> controller.filesDisplayPath(view.path)
+                is FilesView.Failed -> controller.filesDisplayPath(view.path)
             }
             Text(
-                text = shownPath + if (pending != null || controller.filesLoading) "　·　读取中…" else "",
+                text = shownPath + if (view is FilesView.Loading) "　·　读取中…" else "",
                 fontSize = 12.sp,
                 color = colors.onSurfaceVariantSummary,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
-        if (pending != null) {
-            // 未命中缓存：立刻进新目录加载态，不再显示旧目录的条目
+        if (loading) {
             item {
                 Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(18.dp)) {
                     Text(
                         text = "读取中…",
+                        fontSize = 14.sp,
+                        color = colors.onSurfaceVariantSummary,
+                    )
+                }
+            }
+        } else if (view is FilesView.Failed) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(18.dp)) {
+                    Text(
+                        text = "加载失败，下拉刷新重试",
                         fontSize = 14.sp,
                         color = colors.onSurfaceVariantSummary,
                     )
@@ -179,7 +190,7 @@ fun FilesContent(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (curListing?.parentPath != null) {
                     MiuixButton(
-                        onClick = { scope.launch { controller.loadFiles(curListing.parentPath); listState.scrollToItem(0) } },
+                        onClick = { scope.launch { listState.scrollToItem(0); controller.loadFiles(curListing.parentPath) } },
                         colors = ButtonDefaults.buttonColors(color = colors.tertiaryContainer, contentColor = colors.onTertiaryContainer),
                         minHeight = 34.dp,
                         insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -290,7 +301,7 @@ fun FilesContent(
                             controller.selectedPaths = if (selected) controller.selectedPaths - file.path else controller.selectedPaths + file.path
                         }
                     } else if (file.isDirectory) {
-                        scope.launch { controller.loadFiles(file.path); listState.scrollToItem(0) }
+                        scope.launch { listState.scrollToItem(0); controller.loadFiles(file.path) }
                     } else {
                         scope.launch { controller.openFile(file) }
                     }
@@ -315,7 +326,7 @@ fun FilesContent(
             item {
                 Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(18.dp)) {
                     Text(
-                        text = if (query.isNotEmpty()) "没有匹配的文件" else if (controller.filesLoading) "正在加载…" else "这个目录是空的",
+                        text = if (query.isNotEmpty()) "没有匹配的文件" else "这个目录是空的",
                         fontSize = 14.sp,
                         color = colors.onSurfaceVariantSummary,
                     )
@@ -323,7 +334,6 @@ fun FilesContent(
             }
         }
         }
-    }
     }
     }
     }

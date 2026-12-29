@@ -911,6 +911,7 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                 val msg = "已提交 $count 个任务，在「队列」里看进度"
                 toast(msg)
                 picked = emptyList()
+                controller.invalidateFileCaches()
                 if (tool == "cut") {
                     showCutSheet = false
                     cutPlayer?.stop()
