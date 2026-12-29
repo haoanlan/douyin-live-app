@@ -992,21 +992,53 @@ class AppController(private val app: Application) {
 
     // ---------------- 文件 ----------------
 
+    private val prefetchingDirs = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+
+    /** 后台预取子目录（最多 12 个），文件页点进下一级就不用等网络 */
+    private fun prefetchSubdirs(listing: com.haoanlan.douyinlive.data.ServerFileListing) {
+        val dirs = listing.files.filter { it.isDirectory }.take(12)
+        if (dirs.isEmpty()) return
+        bgScope.launch {
+            for (d in dirs) {
+                if (dirCache.containsKey(d.path)) continue
+                if (!prefetchingDirs.add(d.path)) continue
+                try {
+                    val child = withContext(Dispatchers.IO) { Api.listFiles(d.path) }
+                    dirCache[d.path] = child
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                } finally {
+                    prefetchingDirs.remove(d.path)
+                }
+            }
+        }
+    }
+
     suspend fun loadFiles(path: String?) {
         val epoch = serverEpoch
-        filesLoading = true
         filesError = null
         filesQuery = ""
         selectedPaths = emptySet()
+        // 目录已缓存：先用缓存立刻显示，再后台静默刷新（不然点文件夹要干等网络 1s）
+        val cached = dirCache[path]
+        if (cached != null) {
+            fileListing = cached
+            filesLoading = false
+        } else {
+            filesLoading = true
+        }
         try {
             val listing = withContext(Dispatchers.IO) { Api.listFiles(path) }
             if (epoch != serverEpoch) return
             dirCache[path] = listing
             fileListing = listing
+            filesError = null
+            prefetchSubdirs(listing)
         } catch (e: kotlinx.coroutines.CancellationException) {
      throw e
  } catch (e: Exception) {
-            if (isAuthError(e)) logout() else filesError = e.message ?: "加载文件失败"
+            if (isAuthError(e)) logout() else if (cached == null) filesError = e.message ?: "加载文件失败"
         } finally {
             if (epoch == serverEpoch) filesLoading = false
         }
@@ -1022,6 +1054,7 @@ class AppController(private val app: Application) {
             dirCache[path] = listing
             fileListing = listing
             filesError = null
+            prefetchSubdirs(listing)
             if (!keepSelect) selectedPaths = emptySet()
         } catch (e: kotlinx.coroutines.CancellationException) {
      throw e

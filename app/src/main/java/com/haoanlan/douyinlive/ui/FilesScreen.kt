@@ -8,8 +8,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -128,11 +127,11 @@ fun FilesContent(
             val to = targetState?.currentPath ?: ""
             val forward = to.length > from.length && to.startsWith(from)
             if (forward) {
-                (slideInHorizontally(tween(260)) { it } + fadeIn(tween(200))) togetherWith
-                    (slideOutHorizontally(tween(260)) { -it / 4 } + fadeOut(tween(200)))
+                (fadeIn(tween(200)) + slideInVertically(tween(240)) { it / 10 }) togetherWith
+                    fadeOut(tween(140))
             } else {
-                (slideInHorizontally(tween(260)) { -it / 4 } + fadeIn(tween(200))) togetherWith
-                    (slideOutHorizontally(tween(260)) { it } + fadeOut(tween(200)))
+                (fadeIn(tween(200)) + slideInVertically(tween(240)) { -it / 10 }) togetherWith
+                    fadeOut(tween(140))
             }
         },
         label = "files-dir",
@@ -150,7 +149,7 @@ fun FilesContent(
     ) {
         item {
             Text(
-                text = curListing?.displayPath ?: "录制目录",
+                text = (curListing?.displayPath ?: "录制目录") + if (controller.filesLoading) "　·　读取中…" else "",
                 fontSize = 12.sp,
                 color = colors.onSurfaceVariantSummary,
                 modifier = Modifier.padding(horizontal = 4.dp),
