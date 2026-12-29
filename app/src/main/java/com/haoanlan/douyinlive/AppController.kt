@@ -244,6 +244,9 @@ class AppController(private val app: Application) {
         private set
     var filesLoading by mutableStateOf(false)
         private set
+    /** 正在读取的目标目录（"" = 根目录，null = 没在切目录）：未命中缓存时立刻切到它，界面不再停在旧目录 */
+    var filesPendingPath by mutableStateOf<String?>(null)
+        private set
     var filesError by mutableStateOf<String?>(null)
     var filesSelectMode by mutableStateOf(false)
     var selectedPaths by mutableStateOf<Set<String>>(emptySet())
@@ -994,22 +997,51 @@ class AppController(private val app: Application) {
 
     private val prefetchingDirs = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
 
-    /** 后台预取子目录（最多 12 个），文件页点进下一级就不用等网络 */
+    /** 预取并发上限：同时最多 4 个请求，避免把服务器打满 */
+    private val prefetchSem = kotlinx.coroutines.sync.Semaphore(4)
+
+    /** 取一个目录写进缓存；命中缓存/已在预取/失败都返回 null（失败静默） */
+    private suspend fun prefetchOne(path: String): ServerFileListing? {
+        dirCache[path]?.let { return it }
+        if (!prefetchingDirs.add(path)) return null
+        try {
+            prefetchSem.acquire()
+            try {
+                dirCache[path]?.let { return it }
+                val child = withContext(Dispatchers.IO) { Api.listFiles(path) }
+                // 回到调用方（bgScope 主线程）再写缓存
+                dirCache[path] = child
+                return child
+            } finally {
+                prefetchSem.release()
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return null
+        } finally {
+            prefetchingDirs.remove(path)
+        }
+    }
+
+    /**
+     * 后台预取两层子目录：当前目录的子目录（最多 12 个），每个再往下取前 8 个（第二层总量封顶 24 个）。
+     * 并发受 prefetchSem 限制，点进下一级/下二级都不用等网络。
+     */
     private fun prefetchSubdirs(listing: com.haoanlan.douyinlive.data.ServerFileListing) {
         val dirs = listing.files.filter { it.isDirectory }.take(12)
         if (dirs.isEmpty()) return
         bgScope.launch {
-            for (d in dirs) {
-                if (dirCache.containsKey(d.path)) continue
-                if (!prefetchingDirs.add(d.path)) continue
-                try {
-                    val child = withContext(Dispatchers.IO) { Api.listFiles(d.path) }
-                    dirCache[d.path] = child
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                } finally {
-                    prefetchingDirs.remove(d.path)
+            val secondBudget = java.util.concurrent.atomic.AtomicInteger(24)
+            coroutineScope {
+                for (d in dirs) {
+                    launch {
+                        val child = prefetchOne(d.path) ?: return@launch
+                        for (c in child.files.filter { it.isDirectory }.take(8)) {
+                            if (secondBudget.getAndDecrement() <= 0) break
+                            launch { prefetchOne(c.path) }
+                        }
+                    }
                 }
             }
         }
@@ -1020,12 +1052,16 @@ class AppController(private val app: Application) {
         filesError = null
         filesQuery = ""
         selectedPaths = emptySet()
-        // 目录已缓存：先用缓存立刻显示，再后台静默刷新（不然点文件夹要干等网络 1s）
+        // 目录已缓存：立刻显示缓存内容，再后台静默刷新（不然点文件夹要干等网络 1s）
         val cached = dirCache[path]
+        val pendingKey = path ?: ""
         if (cached != null) {
+            filesPendingPath = null
             fileListing = cached
             filesLoading = false
         } else {
+            // 没缓存：立刻切到「新目录·读取中」，不要停在旧目录让人以为没反应
+            filesPendingPath = pendingKey
             filesLoading = true
         }
         try {
@@ -1040,7 +1076,10 @@ class AppController(private val app: Application) {
  } catch (e: Exception) {
             if (isAuthError(e)) logout() else if (cached == null) filesError = e.message ?: "加载文件失败"
         } finally {
-            if (epoch == serverEpoch) filesLoading = false
+            if (epoch == serverEpoch) {
+                if (filesPendingPath == pendingKey) filesPendingPath = null
+                filesLoading = false
+            }
         }
     }
 

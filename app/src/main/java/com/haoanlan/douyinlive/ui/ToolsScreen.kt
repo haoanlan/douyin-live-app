@@ -4,12 +4,8 @@ import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import android.graphics.Bitmap
@@ -1036,8 +1032,8 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
             Spacer(Modifier.height(6.dp))
             AnimatedVisibility(
                 visible = !(tool == "cut" && picked.isNotEmpty()),
-                enter = expandVertically(expandFrom = Alignment.Top, animationSpec = tween(240)) + fadeIn(tween(200)),
-                exit = shrinkVertically(shrinkTowards = Alignment.Top, animationSpec = tween(200)) + fadeOut(tween(140)),
+                enter = fadeIn(tween(200)),
+                exit = fadeOut(tween(140)),
             ) {
             // 文件区：固定高度，超出内部滚动，不撑动整页
             Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
@@ -1071,8 +1067,7 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                         targetState = picked,
                         contentKey = { it.isEmpty() },
                         transitionSpec = {
-                            (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 8 }) togetherWith
-                                (fadeOut(tween(160)) + slideOutVertically(tween(160)) { -it / 8 })
+                            fadeIn(tween(200)) togetherWith fadeOut(tween(160))
                         },
                         label = "tool-picked",
                         modifier = Modifier.fillMaxSize(),
@@ -1167,8 +1162,8 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
             ) {
                 AnimatedVisibility(
                     visible = tool == "cut" && picked.isNotEmpty(),
-                    enter = expandVertically(expandFrom = Alignment.Top, animationSpec = tween(240)) + fadeIn(tween(200)),
-                    exit = shrinkVertically(shrinkTowards = Alignment.Top, animationSpec = tween(200)) + fadeOut(tween(140)),
+                    enter = fadeIn(tween(200)),
+                    exit = fadeOut(tween(140)),
                 ) {
                     Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
                         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {

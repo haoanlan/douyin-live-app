@@ -2,13 +2,10 @@ package com.haoanlan.douyinlive.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -123,20 +120,13 @@ fun FilesContent(
         targetState = controller.fileListing,
         contentKey = { it?.currentPath ?: "" },
         transitionSpec = {
-            val from = initialState?.currentPath ?: ""
-            val to = targetState?.currentPath ?: ""
-            val forward = to.length > from.length && to.startsWith(from)
-            if (forward) {
-                (fadeIn(tween(200)) + slideInVertically(tween(240)) { it / 10 }) togetherWith
-                    fadeOut(tween(140))
-            } else {
-                (fadeIn(tween(200)) + slideInVertically(tween(240)) { -it / 10 }) togetherWith
-                    fadeOut(tween(140))
-            }
+            // 纯淡入淡出，不做位移
+            fadeIn(tween(200)) togetherWith fadeOut(tween(160))
         },
         label = "files-dir",
         modifier = Modifier.fillMaxSize(),
     ) { curListing ->
+        val pending = controller.filesPendingPath
         val curFiles = (curListing?.files ?: emptyList()).filter { f ->
             query.isEmpty() || f.name.contains(query, ignoreCase = true)
         }.sortedWith(compareBy<ServerFile> { !it.isDirectory }.thenByDescending { it.mtimeMs })
@@ -148,13 +138,33 @@ fun FilesContent(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
+            // 切目录读取中：路径行优先显示目标目录
+            val shownPath = if (pending != null) {
+                val root = curListing?.rootPath ?: ""
+                val rel = if (root.isNotEmpty() && pending.startsWith(root)) pending.substring(root.length) else pending
+                "录制目录" + rel.split("/", "\\").filter { it.isNotBlank() }.joinToString("") { " / $it" }
+            } else {
+                curListing?.displayPath ?: "录制目录"
+            }
             Text(
-                text = (curListing?.displayPath ?: "录制目录") + if (controller.filesLoading) "　·　读取中…" else "",
+                text = shownPath + if (pending != null || controller.filesLoading) "　·　读取中…" else "",
                 fontSize = 12.sp,
                 color = colors.onSurfaceVariantSummary,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
+        if (pending != null) {
+            // 未命中缓存：立刻进新目录加载态，不再显示旧目录的条目
+            item {
+                Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(18.dp)) {
+                    Text(
+                        text = "读取中…",
+                        fontSize = 14.sp,
+                        color = colors.onSurfaceVariantSummary,
+                    )
+                }
+            }
+        } else {
         if (curListing?.deleteEnabled == false) {
             item {
                 Text(
@@ -201,8 +211,8 @@ fun FilesContent(
                 )
                 AnimatedVisibility(
                     visible = controller.filesSelectMode && curFiles.isNotEmpty(),
-                    enter = expandVertically(expandFrom = Alignment.Top, animationSpec = tween(220)) + fadeIn(tween(160)),
-                    exit = shrinkVertically(shrinkTowards = Alignment.Top, animationSpec = tween(180)) + fadeOut(tween(120)),
+                    enter = fadeIn(tween(160)),
+                    exit = fadeOut(tween(120)),
                 ) {
                     Column {
                         Spacer(Modifier.height(10.dp))
@@ -311,6 +321,7 @@ fun FilesContent(
                     )
                 }
             }
+        }
         }
     }
     }
