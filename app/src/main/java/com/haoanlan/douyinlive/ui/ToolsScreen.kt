@@ -1,6 +1,16 @@
 package com.haoanlan.douyinlive.ui
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
@@ -1024,7 +1034,11 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                 .padding(horizontal = 16.dp),
         ) {
             Spacer(Modifier.height(6.dp))
-            if (!(tool == "cut" && picked.isNotEmpty())) {
+            AnimatedVisibility(
+                visible = !(tool == "cut" && picked.isNotEmpty()),
+                enter = expandVertically(expandFrom = Alignment.Top, animationSpec = tween(240)) + fadeIn(tween(200)),
+                exit = shrinkVertically(shrinkTowards = Alignment.Top, animationSpec = tween(200)) + fadeOut(tween(140)),
+            ) {
             // 文件区：固定高度，超出内部滚动，不撑动整页
             Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
@@ -1053,7 +1067,18 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                         .fillMaxWidth()
                         .height(96.dp)
                     Box(modifier = listBoxModifier) {
-                        if (picked.isEmpty()) {
+                    AnimatedContent(
+                        targetState = picked,
+                        contentKey = { it.isEmpty() },
+                        transitionSpec = {
+                            (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 8 }) togetherWith
+                                (fadeOut(tween(160)) + slideOutVertically(tween(160)) { -it / 8 })
+                        },
+                        label = "tool-picked",
+                        modifier = Modifier.fillMaxSize(),
+                    ) { pickedList ->
+                        Box(modifier = Modifier.fillMaxSize()) {
+                        if (pickedList.isEmpty()) {
                             Column(
                                 modifier = Modifier.align(Alignment.Center),
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1082,7 +1107,7 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                                     .fillMaxSize()
                                     .verticalScroll(rememberScrollState()),
                             ) {
-                                picked.forEachIndexed { index, f ->
+                                pickedList.forEachIndexed { index, f ->
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1127,6 +1152,8 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                                 }
                             }
                         }
+                        }
+                    }
                     }
                 }
             }
@@ -1138,7 +1165,11 @@ fun ToolScreen(controller: AppController, tool: String, onBack: () -> Unit) {
                     .weight(1f)
                     .verticalScroll(rememberScrollState()),
             ) {
-                if (tool == "cut" && picked.isNotEmpty()) {
+                AnimatedVisibility(
+                    visible = tool == "cut" && picked.isNotEmpty(),
+                    enter = expandVertically(expandFrom = Alignment.Top, animationSpec = tween(240)) + fadeIn(tween(200)),
+                    exit = shrinkVertically(shrinkTowards = Alignment.Top, animationSpec = tween(200)) + fadeOut(tween(140)),
+                ) {
                     Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
                         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                             // 高度固定 300dp：比例确定前后下方元素都不动；拿到真实比例按比例居中显示

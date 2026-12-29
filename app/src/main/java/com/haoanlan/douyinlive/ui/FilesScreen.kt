@@ -8,6 +8,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -98,11 +100,7 @@ fun FilesContent(
             }
     }
 
-    val listing = controller.fileListing
     val query = controller.filesQuery.trim()
-    val files = (listing?.files ?: emptyList()).filter { f ->
-        query.isEmpty() || f.name.contains(query, ignoreCase = true)
-    }.sortedWith(compareBy<ServerFile> { !it.isDirectory }.thenByDescending { it.mtimeMs })
 
     val ptrState = rememberPullToRefreshState()
     val topInset = contentPadding.calculateTopPadding()
@@ -122,6 +120,27 @@ fun FilesContent(
         contentPadding = PaddingValues(top = topInset),
         modifier = Modifier.fillMaxSize(),
     ) {
+    AnimatedContent(
+        targetState = controller.fileListing,
+        contentKey = { it?.currentPath ?: "" },
+        transitionSpec = {
+            val from = initialState?.currentPath ?: ""
+            val to = targetState?.currentPath ?: ""
+            val forward = to.length > from.length && to.startsWith(from)
+            if (forward) {
+                (slideInHorizontally(tween(260)) { it } + fadeIn(tween(200))) togetherWith
+                    (slideOutHorizontally(tween(260)) { -it / 4 } + fadeOut(tween(200)))
+            } else {
+                (slideInHorizontally(tween(260)) { -it / 4 } + fadeIn(tween(200))) togetherWith
+                    (slideOutHorizontally(tween(260)) { it } + fadeOut(tween(200)))
+            }
+        },
+        label = "files-dir",
+        modifier = Modifier.fillMaxSize(),
+    ) { curListing ->
+        val curFiles = (curListing?.files ?: emptyList()).filter { f ->
+            query.isEmpty() || f.name.contains(query, ignoreCase = true)
+        }.sortedWith(compareBy<ServerFile> { !it.isDirectory }.thenByDescending { it.mtimeMs })
     LazyColumn(
         modifier = Modifier
             .fillMaxSize(),
@@ -131,13 +150,13 @@ fun FilesContent(
     ) {
         item {
             Text(
-                text = listing?.displayPath ?: "录制目录",
+                text = curListing?.displayPath ?: "录制目录",
                 fontSize = 12.sp,
                 color = colors.onSurfaceVariantSummary,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
-        if (listing?.deleteEnabled == false) {
+        if (curListing?.deleteEnabled == false) {
             item {
                 Text(
                     text = "服务器未开启文件删除（服务端未配置 BILILIVE_TOOLS_DELETE_DIRS）",
@@ -149,9 +168,9 @@ fun FilesContent(
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (listing?.parentPath != null) {
+                if (curListing?.parentPath != null) {
                     MiuixButton(
-                        onClick = { scope.launch { controller.loadFiles(listing.parentPath); listState.scrollToItem(0) } },
+                        onClick = { scope.launch { controller.loadFiles(curListing.parentPath); listState.scrollToItem(0) } },
                         colors = ButtonDefaults.buttonColors(color = colors.tertiaryContainer, contentColor = colors.onTertiaryContainer),
                         minHeight = 34.dp,
                         insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -182,13 +201,13 @@ fun FilesContent(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 AnimatedVisibility(
-                    visible = controller.filesSelectMode && files.isNotEmpty(),
+                    visible = controller.filesSelectMode && curFiles.isNotEmpty(),
                     enter = expandVertically(expandFrom = Alignment.Top, animationSpec = tween(220)) + fadeIn(tween(160)),
                     exit = shrinkVertically(shrinkTowards = Alignment.Top, animationSpec = tween(180)) + fadeOut(tween(120)),
                 ) {
                     Column {
                         Spacer(Modifier.height(10.dp))
-                        val selectable = files.filter { !it.isDirectory }
+                        val selectable = curFiles.filter { !it.isDirectory }
                         val allSelected = selectable.isNotEmpty() && selectable.all { it.path in controller.selectedPaths }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             MiuixButton(
@@ -220,7 +239,7 @@ fun FilesContent(
                                     onClick = {
                                         val deletable = selectable.filter { it.path in controller.selectedPaths && it.canDelete }
                                         if (deletable.isEmpty()) {
-                                            if (listing?.deleteEnabled == false) toast("服务器未开启删除（BILILIVE_TOOLS_DELETE_DIRS）")
+                                            if (curListing?.deleteEnabled == false) toast("服务器未开启删除（BILILIVE_TOOLS_DELETE_DIRS）")
                                             else toast("所选文件不允许删除")
                                         } else {
                                             pendingDelete = deletable
@@ -249,7 +268,7 @@ fun FilesContent(
                 )
             }
         }
-        items(files, key = { it.path }) { file ->
+        items(curFiles, key = { it.path }) { file ->
             val selected = file.path in controller.selectedPaths
             FileRow(
                 file = file,
@@ -283,7 +302,7 @@ fun FilesContent(
                 },
             )
         }
-        if (files.isEmpty() && listing != null) {
+        if (curFiles.isEmpty() && curListing != null) {
             item {
                 Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(18.dp)) {
                     Text(
@@ -294,6 +313,7 @@ fun FilesContent(
                 }
             }
         }
+    }
     }
     }
     }

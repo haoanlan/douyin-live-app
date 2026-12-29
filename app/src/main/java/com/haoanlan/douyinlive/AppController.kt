@@ -1141,15 +1141,27 @@ class AppController(private val app: Application) {
         }
     }
 
-    /** 详情页内嵌播放用：只取直播流地址，不切全屏播放器 */
-    suspend fun fetchLiveStreamUrl(roomId: String): String? = withContext(Dispatchers.IO) {
+    private fun translateStreamError(msg: String): String {
+        val m = msg.trim()
+        return when {
+            m.isEmpty() -> "获取直播流失败，点重试"
+            m.contains("when living", ignoreCase = true) -> "主播当前未在直播（可能刚下播），点重试刷新"
+            m.contains("未找到对应的流") -> "暂时没有可用的直播流（可能画质不可用），点重试"
+            m.contains("未找到录制器") -> "直播间记录不存在，重新加载看看"
+            m.length > 60 -> "获取直播流失败：" + m.take(40) + "…"
+            else -> m
+        }
+    }
+
+    /** 详情页内嵌播放用：只取直播流地址，不切全屏播放器。返回 (地址, 失败原因)，失败原因透传给界面显示 */
+    suspend fun fetchLiveStreamUrl(roomId: String): Pair<String?, String?> = withContext(Dispatchers.IO) {
         try {
-            Api.liveStreamUrl(roomId)
+            Api.liveStreamUrl(roomId) to null
         } catch (e: kotlinx.coroutines.CancellationException) {
-     throw e
- } catch (e: Exception) {
+            throw e
+        } catch (e: Exception) {
             if (isAuthError(e)) logout()
-            null
+            null to translateStreamError(e.message ?: "")
         }
     }
 

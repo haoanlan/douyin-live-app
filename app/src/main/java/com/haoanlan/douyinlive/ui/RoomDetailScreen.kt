@@ -230,9 +230,9 @@ fun RoomDetailScreen(
         streamLoading = true
         streamError = null
         try {
-            val url = controller.fetchLiveStreamUrl(r.id)
+            val (url, err) = controller.fetchLiveStreamUrl(r.id)
             if (url == null) {
-                streamError = "拉流未就绪 · 点击重试"
+                streamError = err ?: "拉流未就绪 · 点击重试"
                 streamUrl = null
             } else {
                 streamUrl = url
