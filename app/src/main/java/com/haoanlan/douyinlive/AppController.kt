@@ -45,6 +45,7 @@ import com.haoanlan.douyinlive.net.resumeTask
 import com.haoanlan.douyinlive.net.restartTask
 import com.haoanlan.douyinlive.net.startTask
 import com.haoanlan.douyinlive.net.videoPresets
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -139,6 +140,21 @@ class AppController(private val app: Application) {
     }
 
     private suspend fun warmToolCachesInner() {
+        val epoch = serverEpoch
+        try {
+            // 预取根目录：文件页/文件选择器首次打开直接用缓存，不闪“正在读取”
+            if (dirCache[null] == null) {
+                val root = withContext(Dispatchers.IO) { Api.listFiles(null) }
+                if (epoch == serverEpoch) {
+                    dirCache[null] = root
+                    if (fileListing == null) { fileListing = root; filesError = null }
+                }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+        }
         try {
             toolConfigCache = withContext(Dispatchers.IO) { Api.getConfig() }
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -169,16 +185,6 @@ class AppController(private val app: Application) {
         }
         try {
             videoPresetsCache = withContext(Dispatchers.IO) { Api.videoPresets() }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
-        }
-        try {
-            // 预取根目录，文件选择器第一次打开也不闪“正在读取”
-            if (dirCache[null] == null) {
-                dirCache[null] = withContext(Dispatchers.IO) { Api.listFiles(null) }
-            }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -992,6 +998,33 @@ class AppController(private val app: Application) {
 
     // ---------------- 文件 ----------------
 
+    /** 命中目录缓存：同步换内容并清空搜索/多选，不发网络请求；未命中返回 false */
+    fun enterDir(path: String?): Boolean {
+        val c = dirCache[path] ?: return false
+        fileListing = c
+        filesLoading = false
+        filesError = null
+        filesQuery = ""
+        selectedPaths = emptySet()
+        return true
+    }
+
+    /** 命中缓存后的静默刷新：失败不写 filesError；仅在已显示的还是同一路径时才替换内容 */
+    suspend fun refreshDir(path: String?) {
+        val epoch = serverEpoch
+        val shown = dirCache[path] ?: return
+        try {
+            val fresh = withContext(Dispatchers.IO) { Api.listFiles(path) }
+            if (epoch != serverEpoch) return
+            dirCache[path] = fresh
+            if (fileListing?.currentPath == shown.currentPath) fileListing = fresh
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (isAuthError(e)) logout()
+        }
+    }
+
     suspend fun loadFiles(path: String?) {
         val epoch = serverEpoch
         filesLoading = true
@@ -1014,12 +1047,12 @@ class AppController(private val app: Application) {
 
     suspend fun refreshFiles() {
         val epoch = serverEpoch
-        val path = fileListing?.currentPath
+        val key = fileListing?.let { if (it.currentPath == it.rootPath) null else it.currentPath }
         val keepSelect = filesSelectMode
         try {
-            val listing = withContext(Dispatchers.IO) { Api.listFiles(path) }
+            val listing = withContext(Dispatchers.IO) { Api.listFiles(key) }
             if (epoch != serverEpoch) return
-            dirCache[path] = listing
+            dirCache[key] = listing
             fileListing = listing
             filesError = null
             if (!keepSelect) selectedPaths = emptySet()

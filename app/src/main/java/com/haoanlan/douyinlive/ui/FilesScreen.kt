@@ -77,8 +77,22 @@ fun FilesContent(
     var downloadingPath by remember { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
 
+    fun enter(p: String?) {
+        if (controller.enterDir(p)) {
+            scope.launch {
+                listState.scrollToItem(0)
+                controller.refreshDir(p)
+            }
+        } else {
+            scope.launch {
+                controller.loadFiles(p)
+                listState.scrollToItem(0)
+            }
+        }
+    }
+
     LaunchedEffect(controller.activeServerId) {
-        if (controller.fileListing == null) controller.loadFiles(null)
+        if (controller.fileListing == null) enter(null)
     }
     var scrollRestored by remember { mutableStateOf(false) }
     LaunchedEffect(controller.fileListing) {
@@ -151,7 +165,7 @@ fun FilesContent(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (listing?.parentPath != null) {
                     MiuixButton(
-                        onClick = { scope.launch { controller.loadFiles(listing.parentPath); listState.scrollToItem(0) } },
+                        onClick = { enter(listing.parentPath) },
                         colors = ButtonDefaults.buttonColors(color = colors.tertiaryContainer, contentColor = colors.onTertiaryContainer),
                         minHeight = 34.dp,
                         insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -262,7 +276,7 @@ fun FilesContent(
                             controller.selectedPaths = if (selected) controller.selectedPaths - file.path else controller.selectedPaths + file.path
                         }
                     } else if (file.isDirectory) {
-                        scope.launch { controller.loadFiles(file.path); listState.scrollToItem(0) }
+                        enter(file.path)
                     } else {
                         scope.launch { controller.openFile(file) }
                     }
